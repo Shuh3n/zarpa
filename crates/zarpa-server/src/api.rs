@@ -124,10 +124,21 @@ impl From<Progress> for ProgressBody {
 
 async fn status(
     State(store): State<Arc<FsStore>>,
+    State(access): State<Access>,
+    State(outbox): State<Outbox>,
+    relay: Option<Extension<Relay>>,
     Query(q): Query<FileQuery>,
 ) -> Json<ProgressBody> {
     let path = transfer::upload_path(&q.name);
-    Json(store.progress(&path, q.size).await.into())
+    let progress = store.progress(&path, q.size).await;
+    // The PC may already have this file (sent to it earlier): the sender will skip every chunk,
+    // so the relay is offered here instead of when the last chunk arrives.
+    if progress.complete
+        && let Some(Extension(relay)) = relay
+    {
+        relay.offer(&access, &outbox, store.absolute(&path));
+    }
+    Json(progress.into())
 }
 
 /// How long a chunk upload may stay silent before the server stops waiting for it.

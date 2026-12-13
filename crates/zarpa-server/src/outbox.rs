@@ -98,6 +98,15 @@ impl Outbox {
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, "no file name"))?;
+        let mut entries = self.entries();
+        // A file relayed again to the same device is offered once.
+        if for_device.is_some()
+            && let Some(existing) = entries
+                .iter()
+                .find(|e| e.path == path && e.item.for_device == for_device)
+        {
+            return Ok(existing.item.clone());
+        }
         let item = OutboxItem {
             id: random_id(),
             name,
@@ -105,10 +114,11 @@ impl Outbox {
             for_device,
             from,
         };
-        self.entries().push(Entry {
+        entries.push(Entry {
             item: item.clone(),
             path,
         });
+        drop(entries);
         self.changed.send_replace(());
         Ok(item)
     }

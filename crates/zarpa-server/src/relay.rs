@@ -42,9 +42,14 @@ pub(crate) async fn require_target(
     mut request: Request,
     next: Next,
 ) -> Response {
-    let to = Query::<ToQuery>::try_from_uri(request.uri())
-        .ok()
-        .and_then(|q| q.0.to);
+    let to = match Query::<ToQuery>::try_from_uri(request.uri()) {
+        Ok(q) => q.0.to,
+        // A `to` the query cannot be read with (it is repeated, say) is refused, not ignored.
+        Err(_) if has_to(request.uri().query()) => {
+            return json_error(StatusCode::BAD_REQUEST, "unknownDevice");
+        }
+        Err(_) => None,
+    };
     let Some(to) = to else {
         return next.run(request).await;
     };
@@ -60,6 +65,14 @@ pub(crate) async fn require_target(
         }
         _ => json_error(StatusCode::BAD_REQUEST, "unknownDevice"),
     }
+}
+
+/// Whether the raw query names a `to` parameter at all.
+fn has_to(query: Option<&str>) -> bool {
+    query
+        .unwrap_or_default()
+        .split('&')
+        .any(|pair| pair == "to" || pair.starts_with("to="))
 }
 
 #[derive(Serialize)]
