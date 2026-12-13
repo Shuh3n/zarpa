@@ -18,13 +18,13 @@ Branch: `feat/f2-design-system` (on top of `feat/f1-core-port`) · Delivery: ask
 
 ## Tasks
 
-| ID  | Specs           | Route  | Status | Commit        |
-| --- | --------------- | ------ | ------ | ------------- |
-| T1  | S2, S9, tooling | inline | done   | 044fed9       |
-| T2  | S3, S4, S7      | inline | done   | 044fed9       |
-| T3  | S5, S6          | inline | done   | 044fed9       |
-| T4  | S8, S10         | inline | done   | (this commit) |
-| T5  | S1 (Receive)    | inline | done   | (this commit) |
+| ID  | Specs           | Route  | Status | Commit  |
+| --- | --------------- | ------ | ------ | ------- |
+| T1  | S2, S9, tooling | inline | done   | 044fed9 |
+| T2  | S3, S4, S7      | inline | done   | 044fed9 |
+| T3  | S5, S6          | inline | done   | 044fed9 |
+| T4  | S8, S10         | inline | done   | da5563a |
+| T5  | S1 (Receive)    | inline | done   | da5563a |
 
 ## Log
 
@@ -33,3 +33,4 @@ Branch: `feat/f2-design-system` (on top of `feat/f1-core-port`) · Delivery: ask
 - **L3** RED observed: 10 failing (Button, ProgressBar, Card), then 10 failing (Modal, Toast). GREEN: 26 Vitest tests (atoms, Screen, ReceivePanel).
 - **L4** Checked in the browser: gallery renders with local fonts; card expands; modal opens animated, Escape closes it and focus returns to the opener. Motion respects the OS "reduce motion" setting through `MotionConfig reducedMotion="user"` and the CSS tokens.
 - **L5** F1 review (lineage review-189e0ef854ba56f5) approved and acknowledged; 11 non-blocking findings (8 warnings, 3 suggestions) left for later.
+- **L6** F2 review (lineage review-bc8fb4074468645d, lenses readability + reliability) approved and acknowledged. 9 non-blocking findings for later, 3 of them warnings: ProgressBar.tsx:30, Modal focus trap when focus leaves the panel (Modal.tsx:62-70), untested serverInfo catch.
