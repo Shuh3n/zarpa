@@ -13,18 +13,19 @@ Branch: `feat/f4-security` (on top of `feat/i18n-es`) · Delivery: ask-on-risk �
 - **S6** Settings has "Require PIN" (on by default). Off means any device on the network can send, as in F3.
 - **S7** Disk check: a chunk whose remaining upload does not fit in the destination's free space gets `507 {"error":"diskFull"}`. The phone page stops that file and says the PC disk is full.
 - **S8** All new texts in English and Spanish (follows `odd/tasks/i18n-es.md`).
-- **S9** _Assumption, pending user decision:_ the optional "accept incoming?" modal is left out of this slice. Pairing already needs someone at the PC to read the PIN. To be confirmed with the user.
+- **S9** Optional "accept incoming?" modal. The user's answer was: "Yes, add it". Settings has "Ask before receiving", off by default. When it is on, the first `GET /api/status` from a device waits up to 60 s for the PC. The desktop shows a modal "{from} wants to send files" with Accept and Decline. Accept lets that device send until it has been idle for 5 minutes. Decline, or no answer in time, gives `403 {"error":"declined"}`. A chunk from a device that has not been accepted gets `403 {"error":"notAccepted"}`. The phone page stops and says the PC did not accept the files. Devices are keyed by their paired device, or by IP address when no PIN is required.
 
 ## Tasks
 
-| ID  | Specs          | Route  | Status | Commit  |
-| --- | -------------- | ------ | ------ | ------- |
-| T1  | S2, S3, S4, S7 | inline | done   | 2d78278 |
-| T2  | S5, S6         | inline | done   | 694b58a |
-| T3  | S2, S6, S8     | inline | done   | 37c74d4 |
-| T4  | S2, S7, S8     | inline | done   | a52479c |
+| ID  | Specs          | Route  | Status  | Commit  |
+| --- | -------------- | ------ | ------- | ------- |
+| T1  | S2, S3, S4, S7 | inline | done    | 2d78278 |
+| T2  | S5, S6         | inline | done    | 694b58a |
+| T3  | S2, S6, S8     | inline | done    | 37c74d4 |
+| T4  | S2, S7, S8     | inline | done    | a52479c |
+| T5  | S8, S9         | inline | pending |         |
 
-T1 = server access control and disk check. T2 = desktop persistence and commands. T3 = desktop UI (PIN on Receive, Require PIN and devices in Settings). T4 = phone page PIN screen.
+T1 = server access control and disk check. T2 = desktop persistence and commands. T3 = desktop UI (PIN on Receive, Require PIN and devices in Settings). T4 = phone page PIN screen. T5 = accept-incoming approval gate, setting, modal and phone message.
 
 ## Log
 
@@ -35,3 +36,4 @@ T1 = server access control and disk check. T2 = desktop persistence and commands
 - **L5** Checked against the running dev app at `?lang=es`: the page shows the PIN form; a wrong PIN shows "Ese PIN no es correcto…"; `PUT /api/chunk` and `GET /api/status` without a token answer 401 `{"error":"unpaired"}`. Pairing with the real PIN from the window and the desktop PIN/devices UI were not checked by hand.
 - **L6** Independent verifier (sonnet): no blockers; S1-S8 PASS, S9 is still an assumption. One advisory was fixed in c447dff: devices.json is now saved once when the watcher starts. Remaining advisories, not blocking: a live SSE stream or a chunk already in flight survives revocation until it ends; the wrong-PIN counter never decays; tokens travel over plain HTTP (see L3).
 - **L7** RDD: the assessment came back high (item 2) and the user chose "Revisar este cambio". A 3-lens review (risk, resilience, reliability) of feat/i18n-es..c447dff was approved, and acknowledgement `review-2aca4b0f5a405cf1` has burned that authority. It left 8 non-blocking findings (R1-001/002, R3-001..003, R4-001..003) for later work.
+- **L8** (2026-12-13) User on the accept-incoming modal: "Yes, add it". S9 rewritten from an assumption to a requirement, and T5 opened.
