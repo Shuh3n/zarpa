@@ -17,12 +17,12 @@ Branch: `feat/f4-security` (on top of `feat/i18n-es`) · Delivery: ask-on-risk �
 
 ## Tasks
 
-| ID  | Specs          | Route  | Status  | Commit |
-| --- | -------------- | ------ | ------- | ------ |
-| T1  | S2, S3, S4, S7 | inline | pending |        |
-| T2  | S5, S6         | inline | pending |        |
-| T3  | S2, S6, S8     | inline | pending |        |
-| T4  | S2, S7, S8     | inline | pending |        |
+| ID  | Specs          | Route  | Status | Commit  |
+| --- | -------------- | ------ | ------ | ------- |
+| T1  | S2, S3, S4, S7 | inline | done   | 2d78278 |
+| T2  | S5, S6         | inline | done   | 694b58a |
+| T3  | S2, S6, S8     | inline | done   | 37c74d4 |
+| T4  | S2, S7, S8     | inline | done   | a52479c |
 
 T1 = server access control and disk check. T2 = desktop persistence and commands. T3 = desktop UI (PIN on Receive, Require PIN and devices in Settings). T4 = phone page PIN screen.
 
@@ -31,3 +31,5 @@ T1 = server access control and disk check. T2 = desktop persistence and commands
 - **L1** (2026-12-13) User: "Está bien, Agrega IDIOMA español. Sigue con la fase 4."
 - **L2** Risk: item 2 (security: auth, tokens, guards) and item 1 (new persisted `devices.json`, plus a `requirePin` field added to settings with a default). Gets an independent verifier. Route: inline.
 - **L3** Known limit: traffic is plain HTTP on the LAN, so someone sniffing the same Wi-Fi could copy a token. HTTPS with a self-signed certificate is a later decision. Tokens are stored in plain text in the user's app data folder.
+- **L4** RED observed for each task (missing `Access`/`router_with`, missing `require_pin`, 5 failing UI tests, phone page checks). GREEN: server 18 api + 12 auth + 6 events, desktop 15, Vitest 64; clippy and fmt clean.
+- **L5** Checked against the running dev app at `?lang=es`: the page shows the PIN form; a wrong PIN shows "Ese PIN no es correcto…"; `PUT /api/chunk` and `GET /api/status` without a token answer 401 `{"error":"unpaired"}`. Pairing with the real PIN from the window and the desktop PIN/devices UI were not checked by hand.
