@@ -17,13 +17,13 @@ Branch: `feat/f4-security` (on top of `feat/i18n-es`) Â· Delivery: ask-on-risk Â
 
 ## Tasks
 
-| ID  | Specs          | Route  | Status  | Commit  |
-| --- | -------------- | ------ | ------- | ------- |
-| T1  | S2, S3, S4, S7 | inline | done    | 2d78278 |
-| T2  | S5, S6         | inline | done    | 694b58a |
-| T3  | S2, S6, S8     | inline | done    | 37c74d4 |
-| T4  | S2, S7, S8     | inline | done    | a52479c |
-| T5  | S8, S9         | inline | pending |         |
+| ID  | Specs          | Route  | Status | Commit                                      |
+| --- | -------------- | ------ | ------ | ------------------------------------------- |
+| T1  | S2, S3, S4, S7 | inline | done   | 2d78278                                     |
+| T2  | S5, S6         | inline | done   | 694b58a                                     |
+| T3  | S2, S6, S8     | inline | done   | 37c74d4                                     |
+| T4  | S2, S7, S8     | inline | done   | a52479c                                     |
+| T5  | S8, S9         | inline | done   | bddb5f5, 889ed97, 0b3e4da, c7fb952, 3cd7d13 |
 
 T1 = server access control and disk check. T2 = desktop persistence and commands. T3 = desktop UI (PIN on Receive, Require PIN and devices in Settings). T4 = phone page PIN screen. T5 = accept-incoming approval gate, setting, modal and phone message.
 
@@ -37,3 +37,4 @@ T1 = server access control and disk check. T2 = desktop persistence and commands
 - **L6** Independent verifier (sonnet): no blockers; S1-S8 PASS, S9 is still an assumption. One advisory was fixed in c447dff: devices.json is now saved once when the watcher starts. Remaining advisories, not blocking: a live SSE stream or a chunk already in flight survives revocation until it ends; the wrong-PIN counter never decays; tokens travel over plain HTTP (see L3).
 - **L7** RDD: the assessment came back high (item 2) and the user chose "Revisar este cambio". A 3-lens review (risk, resilience, reliability) of feat/i18n-es..c447dff was approved, and acknowledgement `review-2aca4b0f5a405cf1` has burned that authority. It left 8 non-blocking findings (R1-001/002, R3-001..003, R4-001..003) for later work.
 - **L8** (2026-12-13) User on the accept-incoming modal: "Yes, add it". S9 rewritten from an assumption to a requirement, and T5 opened.
+- **L9** T5 is GREEN: server approval tests 11, desktop 15, Vitest 69. The independent verifier found 2 defects, both fixed in 3cd7d13 with regression tests. (1) Turning the setting off and back on left waiting devices accepted. (2) A question stayed open forever after the phone hung up. Non-blocking: every request brings the window forward; the accepted list is never pruned; with no PIN required, each IP address can open its own question. The verifier's scratch directory was removed. The modal was not checked by hand in the real window.
