@@ -11,6 +11,8 @@ use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 use zarpa_server::Events;
 
+use crate::error::AppError;
+
 /// How long a stop waits for requests in flight. Live event streams never end on their own,
 /// so after this the server is dropped; interrupted uploads resume on their own.
 const STOP_GRACE: Duration = Duration::from_secs(3);
@@ -33,14 +35,19 @@ impl Running {
 }
 
 /// Creates `dest` if needed, binds `port` on every interface and serves in the background.
-/// Errors are shown to the user as they are.
-pub async fn start(dest: PathBuf, port: u16, events: Events) -> Result<Running, String> {
+pub async fn start(dest: PathBuf, port: u16, events: Events) -> Result<Running, AppError> {
     tokio::fs::create_dir_all(&dest)
         .await
-        .map_err(|e| format!("Cannot create {}: {e}", dest.display()))?;
+        .map_err(|e| AppError::Folder {
+            path: dest.clone(),
+            detail: e.to_string(),
+        })?;
     let listener = TcpListener::bind(SocketAddr::from((Ipv4Addr::UNSPECIFIED, port)))
         .await
-        .map_err(|e| format!("Port {port} is not available: {e}"))?;
+        .map_err(|e| AppError::PortBusy {
+            port,
+            detail: e.to_string(),
+        })?;
     let (shutdown, stopped) = oneshot::channel::<()>();
     let task = tokio::spawn(zarpa_server::serve(listener, dest, events, async {
         let _ = stopped.await;
@@ -92,8 +99,8 @@ mod tests {
             .err()
             .unwrap();
         assert!(
-            err.starts_with(&format!("Port {port} is not available")),
-            "{err}"
+            matches!(err, AppError::PortBusy { port: p, .. } if p == port),
+            "{err:?}"
         );
     }
 

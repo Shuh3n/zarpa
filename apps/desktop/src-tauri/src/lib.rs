@@ -1,6 +1,7 @@
 //! Composition root: wires the Zarpa adapters into the Tauri app.
 
 mod addresses;
+mod error;
 mod history;
 mod json_file;
 mod server;
@@ -15,6 +16,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use tokio::sync::broadcast::error::RecvError;
 use zarpa_server::{Events, TransferEvent};
 
+use error::AppError;
 use history::{Entry, History};
 use settings::Settings;
 
@@ -31,7 +33,7 @@ struct AppState {
     events: Events,
     settings: Mutex<Settings>,
     /// Why the server is not running, if it is not.
-    error: Mutex<Option<String>>,
+    error: Mutex<Option<AppError>>,
     history: Mutex<History>,
     /// Held across a whole restart so two restarts never interleave.
     running: tokio::sync::Mutex<Option<server::Running>>,
@@ -41,7 +43,7 @@ impl AppState {
     fn settings(&self) -> MutexGuard<'_, Settings> {
         self.settings.lock().unwrap_or_else(|p| p.into_inner())
     }
-    fn error(&self) -> MutexGuard<'_, Option<String>> {
+    fn error(&self) -> MutexGuard<'_, Option<AppError>> {
         self.error.lock().unwrap_or_else(|p| p.into_inner())
     }
     fn history(&self) -> MutexGuard<'_, History> {
@@ -54,7 +56,7 @@ impl AppState {
 struct ServerInfo {
     port: u16,
     dest: String,
-    error: Option<String>,
+    error: Option<AppError>,
     addresses: Vec<addresses::Address>,
 }
 
@@ -82,7 +84,7 @@ fn get_settings(state: State<'_, AppState>) -> Settings {
 /// Restarts the server with `next` and keeps it only if the server starts. On failure the
 /// previous settings are restored and the error is returned for the user.
 #[tauri::command]
-async fn save_settings(state: State<'_, AppState>, next: Settings) -> Result<Settings, String> {
+async fn save_settings(state: State<'_, AppState>, next: Settings) -> Result<Settings, AppError> {
     next.validate()?;
     let mut running = state.running.lock().await;
     if let Some(current) = running.take() {
@@ -116,15 +118,17 @@ fn history_list(state: State<'_, AppState>) -> Vec<Entry> {
 }
 
 #[tauri::command]
-fn clear_history(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
-    state.history().clear().map_err(|e| e.to_string())?;
+fn clear_history(app: AppHandle, state: State<'_, AppState>) -> Result<(), AppError> {
+    state.history().clear().map_err(|e| AppError::Other {
+        detail: e.to_string(),
+    })?;
     let _ = app.emit(HISTORY_EVENT, ());
     Ok(())
 }
 
 #[tauri::command]
-fn qr_svg(text: String) -> Result<String, String> {
-    server::qr_svg(&text)
+fn qr_svg(text: String) -> Result<String, AppError> {
+    server::qr_svg(&text).map_err(|detail| AppError::Other { detail })
 }
 
 fn now_ms() -> u64 {
