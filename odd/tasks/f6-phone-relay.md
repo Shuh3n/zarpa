@@ -52,3 +52,13 @@ Branch: `feat/f6-phone-relay` (on top of `feat/f5-send`) · Delivery: ask-on-ris
     - device names are chosen by the phone, so "From" can be impersonated;
     - a `.part` file is left behind when the target is revoked mid-upload.
   - S1 is covered by HTTP tests that play phones A and B. It was not checked on real phones.
+- **L6** Review `review-03f8abceb749f7bd` (risk and reliability lenses) ran with the user's consent ("Revisar este cambio").
+  - It found one CRITICAL issue, R1-001, introduced by the L5 fix. Status relayed any finished file whose name and size matched, so a phone could relay another device's file to itself or to an accomplice by guessing those.
+  - One bounded correction, 8dd96cd:
+    - the PC records which paired device uploaded each file;
+    - a relay of a file someone else sent gets `409 {"error":"nameTaken"}`, and the phone page explains it;
+    - a device can no longer target itself (400 `unknownDevice`).
+  - RED: 2 new tests failed. GREEN: the server suites pass.
+  - The targeted validator approved. The review was acknowledged and burned.
+  - Advisory items: R1-002 and R3-003/R3-004 in relay.rs, R3-001 in api.rs:137-140, R3-002 in index.html:735-736, R3-005 in desktop lib.rs:316-331.
+  - _Assumption change to S3:_ a relay of a file the PC already has works only if the same phone uploaded it before. Otherwise the phone is asked to rename the file.
