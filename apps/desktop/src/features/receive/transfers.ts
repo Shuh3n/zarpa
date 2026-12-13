@@ -22,7 +22,11 @@ const VISIBLE = 50;
 /** Pure: the transfer list after `event`. New transfers go on top; others keep their place. */
 export function applyTransferEvent(list: Transfer[], event: TransferEvent): Transfer[] {
   const key = `${event.name}:${event.size}`;
-  const current = list.find((t) => t.key === key);
+  const found = list.find((t) => t.key === key);
+  // A finished file that starts arriving again is a new upload of the same file.
+  const restarted =
+    found?.status === "done" && event.type === "progress" && event.received < event.size;
+  const current = restarted ? undefined : found;
   const next: Transfer =
     event.type === "progress"
       ? {
@@ -42,7 +46,7 @@ export function applyTransferEvent(list: Transfer[], event: TransferEvent): Tran
           status: "done",
           path: event.path,
         };
-  if (current) return list.map((t) => (t.key === key ? next : t));
+  if (found) return list.map((t) => (t.key === key ? next : t));
   return [next, ...list].slice(0, VISIBLE);
 }
 

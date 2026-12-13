@@ -58,4 +58,18 @@ describe("applyTransferEvent", () => {
     expect(list).toHaveLength(50);
     expect(list[0].name).toBe("f59");
   });
+
+  it("starts over when a finished file is sent again", () => {
+    let list = applyTransferEvent([], progress("a.jpg", 100));
+    list = applyTransferEvent(list, {
+      type: "completed",
+      name: "a.jpg",
+      size: 100,
+      path: "C:\\a.jpg",
+    });
+    list = applyTransferEvent(list, progress("a.jpg", 30));
+    expect(list).toEqual([
+      { key: "a.jpg:100", name: "a.jpg", size: 100, received: 30, status: "active" },
+    ]);
+  });
 });

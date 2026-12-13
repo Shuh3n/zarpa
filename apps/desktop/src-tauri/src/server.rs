@@ -97,6 +97,50 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn stop_with_a_live_event_stream_still_frees_the_port() {
+        let dir = tempfile::tempdir().unwrap();
+        let port = free_port();
+        let running = start(dir.path().join("in"), port, Events::new())
+            .await
+            .unwrap();
+        let mut sse = tokio::net::TcpStream::connect(("127.0.0.1", port))
+            .await
+            .unwrap();
+        tokio::io::AsyncWriteExt::write_all(
+            &mut sse,
+            b"GET /api/events HTTP/1.1\r\nHost: x\r\n\r\n",
+        )
+        .await
+        .unwrap();
+        running.stop().await;
+        tokio::net::TcpListener::bind((Ipv4Addr::UNSPECIFIED, port))
+            .await
+            .expect("port is free again");
+    }
+
+    #[tokio::test]
+    async fn previous_settings_restart_after_a_failed_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let port = free_port();
+        let first = start(dir.path().join("a"), port, Events::new())
+            .await
+            .unwrap();
+        let taken = std::net::TcpListener::bind((Ipv4Addr::UNSPECIFIED, 0)).unwrap();
+        let busy = taken.local_addr().unwrap().port();
+        first.stop().await;
+        assert!(
+            start(dir.path().join("b"), busy, Events::new())
+                .await
+                .is_err()
+        );
+        start(dir.path().join("a"), port, Events::new())
+            .await
+            .expect("restarts with the previous settings")
+            .stop()
+            .await;
+    }
+
     #[test]
     fn qr_is_an_svg() {
         let svg = qr_svg("http://192.168.1.20:8000").unwrap();

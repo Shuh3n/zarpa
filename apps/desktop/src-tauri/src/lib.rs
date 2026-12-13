@@ -93,8 +93,10 @@ async fn save_settings(state: State<'_, AppState>, next: Settings) -> Result<Set
             *running = Some(started);
             *state.error() = None;
             *state.settings() = next.clone();
-            settings::save(&state.settings_file, &next)
-                .map_err(|e| format!("Settings applied but not saved: {e}"))?;
+            // The server already runs with `next`, so report success either way.
+            if let Err(err) = settings::save(&state.settings_file, &next) {
+                eprintln!("Zarpa could not save the settings: {err}");
+            }
             Ok(next)
         }
         Err(err) => {
@@ -184,15 +186,16 @@ pub fn run() {
                 Ok(running) => (Some(running), None),
                 Err(err) => (None, Some(err)),
             };
-            forward_events(app.handle().clone(), &events);
+            // Managed before forwarding starts: the forwarder reads this state.
             app.manage(AppState {
                 settings_file,
-                events,
+                events: events.clone(),
                 settings: Mutex::new(settings),
                 error: Mutex::new(error),
                 history: Mutex::new(history),
                 running: tokio::sync::Mutex::new(running),
             });
+            forward_events(app.handle().clone(), &events);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

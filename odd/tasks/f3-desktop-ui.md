@@ -19,8 +19,8 @@ Branch: `feat/f3-desktop-ui` (on top of `feat/f2-design-system`) · Delivery: as
 | --- | ---------- | ------ | ------ | ------- |
 | T1  | S2         | inline | done   | 1e754aa |
 | T2  | S4, S5     | inline | done   | 04d4041 |
-| T3  | S3, S6, S7 | inline | done   | 8960ed1 |
-| T4  | S4, S5, S7 | inline | done   | 8960ed1 |
+| T3  | S3, S6, S7 | inline | done   | 4cf6d9a |
+| T4  | S4, S5, S7 | inline | done   | 4cf6d9a |
 
 ## Log
 
@@ -29,3 +29,9 @@ Branch: `feat/f3-desktop-ui` (on top of `feat/f2-design-system`) · Delivery: as
 - **L3** RED observed: server event tests (compile), 11 desktop Rust tests (`todo!()`), and 5 frontend suites. GREEN: 6 server event tests, 12 desktop tests, 45 Vitest tests. The 1 MiB intra-chunk progress test was written after the code.
 - **L4** End to end against the running dev app: uploaded `zarpa-e2e3/folder/a.bin` (3 MB) in two chunks through `127.0.0.1:8000`. The SSE stream showed progress at 1.3 MB, 2 MB and 3 MB plus completion; the file is byte-identical; `history.json` got the entry. Test file removed afterwards. Not checked: the window UI itself, a save in Settings, and a real iPhone.
 - **L5** Stopping the server waits 3 s for open requests, then drops it, because SSE streams never end on their own.
+- **L6** Independent verifier (sonnet): no blockers. S2–S6 PASS, S7 PASS by reading the code only, S1 PARTIAL (no iPhone run). On Windows, stopping the server frees the port even with an open SSE stream or a chunk still arriving. Fixed from its advisories:
+  - the event forwarder now starts after the app state exists;
+  - a finished file sent again shows as a new transfer;
+  - a settings disk-write failure no longer reports the save as failed.
+
+  Added its two regression tests: stopping with a live event stream, and restarting the previous settings after a failed start. Left as known and minor: the 3 s restart delay while an SSE client is connected; mid-chunk progress for a body longer than declared; history events lost if the forwarder lags past 1024 events.
