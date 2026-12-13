@@ -40,3 +40,13 @@ T1 = server outbox and phone downloads. T2 = `zarpa-client` sender crate. T3 = `
 - **L1** (2026-12-13) User: "Sigue con la fase 5"
 - **L2** Route: T1, T2 and T3 are independent units with disjoint files, each several minutes of work, so they get parallel writers (Writer trigger a). The parent owns git, the workspace manifests and Cargo.lock; dependencies were added up front.
 - **L3** Risk: item 2 (a new download route serving local files behind the token guard, and peer tokens stored on disk) and item 5 (new dependencies `reqwest`, `mdns-sd`). It gets an independent verifier and a review.
+- **L4** T1, T2 and T3 are done.
+  - T1 (outbox): RED observed, then 11 outbox tests pass.
+  - T2 (sender): written code-first. A mutation check stood in for RED: making transient errors fatal fails the resume and give-up tests. 16 tests pass.
+  - T3 (discovery): written code-first, with 8 unit tests. The ignored two-peer multicast test passed locally in 2 s.
+  - Parent re-ran each crate's tests and clippy before committing.
+  - Known gaps:
+    - Sender progress is confirmed per 8 MiB chunk, not mid-chunk.
+    - Windows Firewall may prompt for mDNS (UDP 5353).
+    - The phone page downloads section was not checked in a browser.
+- **L5** T4 delegated to one writer because of the parent-context backstop. The parent added the desktop dependencies (zarpa-client, zarpa-discovery, tokio-util).

@@ -5213,7 +5213,10 @@ dependencies = [
  "tauri-plugin-opener",
  "tempfile",
  "tokio",
+ "tokio-util",
+ "zarpa-client",
  "zarpa-core",
+ "zarpa-discovery",
  "zarpa-server",
 ]
 
