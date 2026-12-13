@@ -50,3 +50,8 @@ T1 = server outbox and phone downloads. T2 = `zarpa-client` sender crate. T3 = `
     - Windows Firewall may prompt for mDNS (UDP 5353).
     - The phone page downloads section was not checked in a browser.
 - **L5** T4 delegated to one writer because of the parent-context backstop. The parent added the desktop dependencies (zarpa-client, zarpa-discovery, tokio-util).
+- **L6** S7 check: `ZARPA_LARGE_MB=5120 cargo test -p zarpa-client --test large -- --ignored --nocapture` passed.
+  - A local TCP relay stood in for the cable and was cut after 2048 MiB, then reconnected 5 s later on the same port.
+  - All 5120 MiB arrived byte-identical in 45 s (113 MiB/s, debug build), and progress never went back.
+  - At 200 MiB the cable was cut after 80 MiB and the send also finished.
+  - Not checked on real hardware: a USB/Ethernet cable between two PCs, and an iPhone.
