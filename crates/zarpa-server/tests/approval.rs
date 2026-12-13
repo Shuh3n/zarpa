@@ -1,0 +1,211 @@
+//! "Ask before receiving": a device waits for the PC to accept it before uploading.
+
+use std::time::Duration;
+
+use axum::Router;
+use axum::body::Body;
+use axum::http::{Request, StatusCode, header};
+use http_body_util::BodyExt;
+use serde_json::{Value, json};
+use tempfile::TempDir;
+use tower::ServiceExt;
+use zarpa_server::{Access, ApprovalEvent, Device, Events};
+
+const TOKEN: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+fn device() -> Device {
+    Device {
+        id: "dev1".into(),
+        token: TOKEN.into(),
+        name: "iPhone".into(),
+        paired_at: 1,
+    }
+}
+
+fn app(timeout: Duration) -> (TempDir, Router, Access) {
+    let dir = tempfile::tempdir().unwrap();
+    let access = Access::with_devices(vec![device()]).with_answer_timeout(timeout);
+    access.approvals().set_enabled(true);
+    let router = zarpa_server::router_with(dir.path().to_path_buf(), Events::new(), access.clone());
+    (dir, router, access)
+}
+
+fn status() -> Request<Body> {
+    Request::get("/api/status?name=a.txt&size=3")
+        .header(header::AUTHORIZATION, format!("Bearer {TOKEN}"))
+        .body(Body::empty())
+        .unwrap()
+}
+
+fn chunk() -> Request<Body> {
+    Request::put("/api/chunk?name=a.txt&size=3&offset=0")
+        .header(header::CONTENT_LENGTH, 3)
+        .header(header::AUTHORIZATION, format!("Bearer {TOKEN}"))
+        .body(Body::from("abc"))
+        .unwrap()
+}
+
+async fn call(app: &Router, req: Request<Body>) -> (StatusCode, Value) {
+    let res = app.clone().oneshot(req).await.unwrap();
+    let status = res.status();
+    let bytes = res.into_body().collect().await.unwrap().to_bytes();
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    )
+}
+
+/// The next request the PC is asked about.
+async fn next_request(events: &mut tokio::sync::broadcast::Receiver<ApprovalEvent>) -> String {
+    loop {
+        if let ApprovalEvent::Requested {
+            id,
+            from,
+            file,
+            size,
+        } = events.recv().await.unwrap()
+        {
+            assert_eq!((from.as_str(), file.as_str(), size), ("iPhone", "a.txt", 3));
+            return id;
+        }
+    }
+}
+
+#[tokio::test]
+async fn accepted_device_uploads_without_asking_again() {
+    let (dir, app, access) = app(Duration::from_secs(10));
+    let mut events = access.approvals().subscribe();
+    let waiting = tokio::spawn({
+        let app = app.clone();
+        async move { call(&app, status()).await }
+    });
+    let id = next_request(&mut events).await;
+    assert_eq!(access.approvals().pending().len(), 1);
+    assert!(access.approvals().answer(&id, true));
+
+    assert_eq!(waiting.await.unwrap().0, StatusCode::OK);
+    assert_eq!(call(&app, chunk()).await.0, StatusCode::OK);
+    assert_eq!(
+        call(&app, status()).await.0,
+        StatusCode::OK,
+        "no second prompt"
+    );
+    assert!(access.approvals().pending().is_empty());
+    assert_eq!(std::fs::read(dir.path().join("a.txt")).unwrap(), b"abc");
+}
+
+#[tokio::test]
+async fn declined_device_gets_403() {
+    let (dir, app, access) = app(Duration::from_secs(10));
+    let mut events = access.approvals().subscribe();
+    let waiting = tokio::spawn({
+        let app = app.clone();
+        async move { call(&app, status()).await }
+    });
+    let id = next_request(&mut events).await;
+    access.approvals().answer(&id, false);
+    let (code, body) = waiting.await.unwrap();
+    assert_eq!(code, StatusCode::FORBIDDEN);
+    assert_eq!(body, json!({ "error": "declined" }));
+    assert_eq!(
+        events.recv().await.unwrap(),
+        ApprovalEvent::Resolved {
+            id,
+            accepted: false
+        }
+    );
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+}
+
+#[tokio::test]
+async fn no_answer_in_time_counts_as_declined() {
+    let (_dir, app, access) = app(Duration::from_millis(100));
+    let mut events = access.approvals().subscribe();
+    let (code, body) = call(&app, status()).await;
+    assert_eq!(code, StatusCode::FORBIDDEN);
+    assert_eq!(body, json!({ "error": "declined" }));
+    let id = next_request(&mut events).await;
+    assert_eq!(
+        events.recv().await.unwrap(),
+        ApprovalEvent::Resolved {
+            id,
+            accepted: false
+        },
+        "the PC's modal closes"
+    );
+    assert!(access.approvals().pending().is_empty());
+}
+
+#[tokio::test]
+async fn chunk_before_acceptance_is_refused_without_asking() {
+    let (dir, app, access) = app(Duration::from_secs(10));
+    let (code, body) = call(&app, chunk()).await;
+    assert_eq!(code, StatusCode::FORBIDDEN);
+    assert_eq!(body, json!({ "error": "notAccepted" }));
+    assert!(access.approvals().pending().is_empty());
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+}
+
+#[tokio::test]
+async fn parallel_requests_from_one_device_ask_once() {
+    let (_dir, app, access) = app(Duration::from_secs(10));
+    let mut events = access.approvals().subscribe();
+    let first = tokio::spawn({
+        let app = app.clone();
+        async move { call(&app, status()).await }
+    });
+    let id = next_request(&mut events).await;
+    let second = tokio::spawn({
+        let app = app.clone();
+        async move { call(&app, status()).await }
+    });
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert_eq!(access.approvals().pending().len(), 1);
+    access.approvals().answer(&id, true);
+    assert_eq!(first.await.unwrap().0, StatusCode::OK);
+    assert_eq!(second.await.unwrap().0, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn turning_the_setting_off_lets_waiting_devices_in() {
+    let (_dir, app, access) = app(Duration::from_secs(10));
+    let mut events = access.approvals().subscribe();
+    let waiting = tokio::spawn({
+        let app = app.clone();
+        async move { call(&app, status()).await }
+    });
+    next_request(&mut events).await;
+    access.approvals().set_enabled(false);
+    assert_eq!(waiting.await.unwrap().0, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn off_by_default() {
+    let access = Access::with_devices(vec![device()]);
+    assert!(!access.approvals().enabled());
+    let dir = tempfile::tempdir().unwrap();
+    let app = zarpa_server::router_with(dir.path().to_path_buf(), Events::new(), access);
+    assert_eq!(call(&app, status()).await.0, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn without_a_pin_the_requester_is_named_by_address() {
+    let (_dir, app, access) = app(Duration::from_secs(10));
+    access.set_require_pin(false);
+    let mut events = access.approvals().subscribe();
+    let waiting = tokio::spawn({
+        let app = app.clone();
+        async move {
+            let req = Request::get("/api/status?name=a.txt&size=3")
+                .body(Body::empty())
+                .unwrap();
+            call(&app, req).await
+        }
+    });
+    let ApprovalEvent::Requested { id, from, .. } = events.recv().await.unwrap() else {
+        panic!("expected a request");
+    };
+    assert_eq!(from, "unknown", "no socket address in this test");
+    access.approvals().answer(&id, true);
+    assert_eq!(waiting.await.unwrap().0, StatusCode::OK);
+}

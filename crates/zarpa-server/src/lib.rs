@@ -1,17 +1,20 @@
 //! HTTP adapter for Zarpa: chunked uploads, downloads and the embedded phone web client.
 
 mod api;
+mod approval;
 mod auth;
 mod events;
 mod store;
 mod web;
 
 use std::future::Future;
+use std::net::SocketAddr;
 use std::path::PathBuf;
 
 use axum::Router;
 use tokio::net::TcpListener;
 
+pub use approval::{ApprovalEvent, Approvals, IncomingRequest};
 pub use auth::{Access, Device};
 pub use events::{Events, TransferEvent};
 
@@ -37,7 +40,11 @@ pub async fn serve(
     app: Router,
     shutdown: impl Future<Output = ()> + Send + 'static,
 ) -> std::io::Result<()> {
-    axum::serve(listener, app)
-        .with_graceful_shutdown(shutdown)
-        .await
+    // Connection info names devices by address when no PIN is required.
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(shutdown)
+    .await
 }

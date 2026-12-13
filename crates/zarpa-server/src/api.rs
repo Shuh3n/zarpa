@@ -53,9 +53,14 @@ pub fn router(dest: PathBuf, events: Events, access: Access) -> Router {
         events,
         access,
     };
+    // Layers run outside in: the token check first, then "ask before receiving".
     let uploads = Router::new()
         .route("/api/status", get(status))
         .route("/api/chunk", put(chunk))
+        .route_layer(middleware::from_fn_with_state(
+            state.access.clone(),
+            auth::require_approval,
+        ))
         .route("/api/events", get(events::stream))
         .route_layer(middleware::from_fn_with_state(
             state.access.clone(),

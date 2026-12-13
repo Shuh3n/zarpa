@@ -5,12 +5,16 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use axum::Json;
-use axum::extract::{Request, State};
+use std::net::SocketAddr;
+
+use axum::extract::{ConnectInfo, Query, Request, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
+
+use crate::approval::Approvals;
 
 /// Wrong PINs allowed before pairing pauses.
 const MAX_FAILURES: u32 = 5;
@@ -47,6 +51,7 @@ struct AccessState {
 pub struct Access {
     state: Arc<Mutex<AccessState>>,
     changed: Arc<watch::Sender<()>>,
+    approvals: Approvals,
 }
 
 pub(crate) enum PairError {
@@ -74,7 +79,23 @@ impl Access {
         Self {
             state: Arc::new(Mutex::new(state)),
             changed: Arc::new(watch::channel(()).0),
+            approvals: Approvals::default(),
         }
+    }
+
+    /// Devices wait at most `timeout` for the PC to accept them.
+    pub fn with_answer_timeout(mut self, timeout: Duration) -> Self {
+        self.approvals = Approvals::with_timeout(timeout);
+        self
+    }
+
+    /// "Ask before receiving" state.
+    pub fn approvals(&self) -> &Approvals {
+        &self.approvals
+    }
+
+    fn device(&self, token: &str) -> Option<Device> {
+        self.state().devices.get(token).cloned()
     }
 
     fn state(&self) -> MutexGuard<'_, AccessState> {
@@ -251,6 +272,45 @@ pub(crate) async fn require_token(
     } else {
         json_error(StatusCode::UNAUTHORIZED, "unpaired")
     }
+}
+
+#[derive(Deserialize)]
+struct FileQuery {
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    size: u64,
+}
+
+/// Middleware for status and chunk uploads when "ask before receiving" is on. Status waits
+/// for the PC's answer; a chunk from a device that was not accepted is refused at once.
+pub(crate) async fn require_approval(
+    State(access): State<Access>,
+    request: Request,
+    next: Next,
+) -> Response {
+    let device = token(request.headers()).and_then(|t| access.device(t));
+    let (key, from) = match device {
+        Some(device) => (format!("device:{}", device.id), device.name),
+        None => {
+            let ip = request
+                .extensions()
+                .get::<ConnectInfo<SocketAddr>>()
+                .map_or_else(|| "unknown".to_string(), |c| c.0.ip().to_string());
+            (format!("ip:{ip}"), ip)
+        }
+    };
+    let approvals = access.approvals();
+    if request.uri().path() == "/api/status" {
+        let file = Query::<FileQuery>::try_from_uri(request.uri()).map(|q| q.0);
+        let (name, size) = file.map_or((String::new(), 0), |f| (f.name, f.size));
+        if !approvals.ask(&key, &from, &name, size).await {
+            return json_error(StatusCode::FORBIDDEN, "declined");
+        }
+    } else if !approvals.allowed(&key) {
+        return json_error(StatusCode::FORBIDDEN, "notAccepted");
+    }
+    next.run(request).await
 }
 
 #[derive(Deserialize)]
