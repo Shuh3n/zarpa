@@ -23,6 +23,8 @@ function setup(overrides: Partial<ReceivePanelProps> = {}) {
     onOpenFolder: vi.fn(),
     onShowFile: vi.fn(),
     onClearFinished: vi.fn(),
+    pin: "042917",
+    onRenewPin: vi.fn(),
     qrSvg: vi.fn().mockResolvedValue("<svg data-testid='qr'></svg>"),
     ...overrides,
   };
@@ -167,6 +169,8 @@ describe("ReceivePanel", () => {
           onOpenFolder={vi.fn()}
           onShowFile={vi.fn()}
           onClearFinished={vi.fn()}
+          pin={null}
+          onRenewPin={vi.fn()}
           qrSvg={vi.fn().mockResolvedValue("<svg></svg>")}
         />
       </I18nProvider>,
@@ -175,5 +179,17 @@ describe("ReceivePanel", () => {
     expect(screen.getByRole("region", { name: "iPhone · cable USB" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Abrir carpeta" })).toBeInTheDocument();
     localStorage.clear();
+  });
+
+  it("shows the PIN to pair and can replace it", async () => {
+    const props = setup();
+    expect(screen.getByText("042 917")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "New PIN" }));
+    expect(props.onRenewPin).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows no PIN when none is required", () => {
+    setup({ pin: null });
+    expect(screen.queryByRole("button", { name: "New PIN" })).not.toBeInTheDocument();
   });
 });

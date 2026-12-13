@@ -8,7 +8,7 @@ import { HistoryScreen } from "./features/history/HistoryScreen";
 import { ReceivePanel } from "./features/receive/ReceivePanel";
 import { useServerInfo } from "./features/receive/serverInfo";
 import { useTransfers, type TransferEvent } from "./features/receive/transfers";
-import { pickFolder, useSettings, type Settings } from "./features/settings/settings";
+import { pickFolder, useAccess, useSettings, type Settings } from "./features/settings/settings";
 import { SettingsScreen } from "./features/settings/SettingsScreen";
 import { I18nProvider, useI18n } from "./i18n/I18n";
 import { formatBytes } from "./lib/format";
@@ -43,6 +43,7 @@ function Screens() {
   const { info, refresh } = useServerInfo();
   const { entries, clear } = useHistory();
   const { settings, save } = useSettings();
+  const { access, renewPin, revoke } = useAccess();
 
   const onTransfer = useCallback(
     (event: TransferEvent) => {
@@ -59,11 +60,12 @@ function Screens() {
   const { transfers, clearFinished } = useTransfers(onTransfer);
 
   const saveSettings = async (next: Settings) => {
+    const restarts = settings?.dest !== next.dest || settings?.port !== next.port;
     await save(next);
     refresh();
     toast({
       title: t("toastSettingsSaved"),
-      description: t("toastReceiverRestarted"),
+      description: restarts ? t("toastReceiverRestarted") : undefined,
       tone: "success",
     });
   };
@@ -81,6 +83,8 @@ function Screens() {
             }}
             onShowFile={showFile}
             onClearFinished={clearFinished}
+            pin={access?.requirePin ? access.pin : null}
+            onRenewPin={renewPin}
             qrSvg={qrSvg}
           />
         )}
@@ -93,6 +97,8 @@ function Screens() {
             settings={settings}
             onPickFolder={pickFolder}
             onSave={saveSettings}
+            devices={access?.devices ?? []}
+            onRevoke={revoke}
           />
         )}
         {screen === "gallery" && <Gallery />}

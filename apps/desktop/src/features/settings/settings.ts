@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
 import { useCallback, useEffect, useState } from "react";
 
@@ -6,6 +7,49 @@ import { useCallback, useEffect, useState } from "react";
 export interface Settings {
   dest: string;
   port: number;
+  requirePin: boolean;
+}
+
+/** Mirrors the desktop `DeviceInfo`: a paired device, never its token. */
+export interface PairedDevice {
+  id: string;
+  name: string;
+  pairedAt: number;
+}
+
+interface AccessInfo {
+  requirePin: boolean;
+  pin: string;
+  devices: PairedDevice[];
+}
+
+/** PIN and paired devices, refreshed whenever a device pairs or is removed. */
+export function useAccess() {
+  const [access, setAccess] = useState<AccessInfo | null>(null);
+
+  const refresh = useCallback(() => {
+    invoke<AccessInfo>("access_info")
+      .then(setAccess)
+      .catch((err: unknown) => console.warn("access_info failed", err));
+  }, []);
+
+  useEffect(() => {
+    refresh();
+    const unlisten = listen("access-changed", refresh);
+    return () => {
+      void unlisten.then((stop) => stop());
+    };
+  }, [refresh]);
+
+  const renewPin = useCallback(() => {
+    void invoke("renew_pin").catch((err: unknown) => console.warn("renew_pin failed", err));
+  }, []);
+
+  const revoke = useCallback(async (id: string) => {
+    await invoke("revoke_device", { id });
+  }, []);
+
+  return { access, renewPin, revoke };
 }
 
 export function useSettings() {
