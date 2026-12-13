@@ -65,3 +65,14 @@ T1 = server outbox and phone downloads. T2 = `zarpa-client` sender crate. T3 = `
     - no backoff when a status reply does not advance;
     - tokens are stored in plain text in `peers.json`;
     - the discovery id is not length-checked.
+- **L8** Review `review-08a0b5e8f29e242a` (risk, resilience and reliability lenses) ran with the user's consent ("Revisar este cambio"). It was approved, acknowledged and burned.
+  - 9 non-blocking warnings, for later work:
+    - R1-001 `lib.rs:350-362`
+    - R3-001 `send.rs:204-213`
+    - R3-002 `send.rs:150-216`
+    - R3-003 and R4-002 `zarpa-client/src/error.rs:53-61`
+    - R3-004 `sender.rs:175-179`
+    - R3-005 `web/index.html:480-487`
+    - R4-001 `send.rs:195-200`
+    - R4-003 `send.rs:175-178`
+  - Next step: push and open the F5 PR on top of #5, when the user asks.
