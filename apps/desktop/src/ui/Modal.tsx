@@ -1,6 +1,7 @@
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useId, useRef, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { useI18n } from "../i18n/I18n";
 import { transition } from "./motion";
 
 export interface ModalProps {
@@ -29,6 +30,7 @@ function focusables(root: HTMLElement): HTMLElement[] {
 }
 
 function ModalFrame({ onClose, title, description, footer, children }: Omit<ModalProps, "open">) {
+  const { t } = useI18n();
   const panelRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const descriptionId = useId();
@@ -98,7 +100,7 @@ function ModalFrame({ onClose, title, description, footer, children }: Omit<Moda
           <h2 id={titleId} className="modal__title">
             {title}
           </h2>
-          <button type="button" className="modal__close" aria-label="Close" onClick={onClose}>
+          <button type="button" className="modal__close" aria-label={t("close")} onClick={onClose}>
             <svg viewBox="0 0 16 16" aria-hidden="true">
               <path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" strokeWidth="2" />
             </svg>

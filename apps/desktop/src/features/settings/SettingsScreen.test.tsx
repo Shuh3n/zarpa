@@ -59,3 +59,18 @@ describe("SettingsScreen", () => {
     expect(screen.getByText("Use a port from 1024 to 65535.")).toBeInTheDocument();
   });
 });
+
+describe("SettingsScreen language", () => {
+  it("changes the language at once", async () => {
+    const { I18nProvider } = await import("../../i18n/I18n");
+    localStorage.clear();
+    render(
+      <I18nProvider>
+        <SettingsScreen settings={settings} onPickFolder={vi.fn()} onSave={vi.fn()} />
+      </I18nProvider>,
+    );
+    await userEvent.selectOptions(screen.getByLabelText("Language"), "es");
+    expect(screen.getByRole("heading", { name: "Ajustes" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Idioma")).toHaveValue("es");
+  });
+});

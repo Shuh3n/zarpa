@@ -11,9 +11,7 @@ export function formatBytes(bytes: number): string {
   return unit === 0 ? `${value} B` : `${value.toFixed(1)} ${UNITS[unit]}`;
 }
 
-const DATE_TIME = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
-
-/** Unix milliseconds in the user's locale. */
-export function formatDateTime(ms: number): string {
-  return DATE_TIME.format(ms);
+/** Unix milliseconds as a date and time in `lang`. */
+export function formatDateTime(ms: number, lang: string): string {
+  return new Intl.DateTimeFormat(lang, { dateStyle: "medium", timeStyle: "short" }).format(ms);
 }

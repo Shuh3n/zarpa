@@ -1,5 +1,6 @@
 import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
+import { useI18n } from "../../i18n/I18n";
 import { formatBytes, formatDateTime } from "../../lib/format";
 import { Button, Modal } from "../../ui";
 import { transition } from "../../ui/motion";
@@ -14,6 +15,7 @@ export interface HistoryScreenProps {
 
 /** Presentational: received files, newest first. */
 export function HistoryScreen({ entries, onShow, onClear }: HistoryScreenProps) {
+  const { t, lang } = useI18n();
   const [confirming, setConfirming] = useState(false);
 
   const clear = async () => {
@@ -24,14 +26,14 @@ export function HistoryScreen({ entries, onShow, onClear }: HistoryScreenProps) 
   return (
     <main className="page">
       <header className="page__header">
-        <h1 className="page__title">History</h1>
+        <h1 className="page__title">{t("historyTitle")}</h1>
         <Button variant="ghost" disabled={entries.length === 0} onClick={() => setConfirming(true)}>
-          Clear history
+          {t("historyClear")}
         </Button>
       </header>
 
       {entries.length === 0 ? (
-        <p className="page__empty">No files received yet.</p>
+        <p className="page__empty">{t("historyEmpty")}</p>
       ) : (
         <ul className="history">
           <AnimatePresence initial={false}>
@@ -49,16 +51,16 @@ export function HistoryScreen({ entries, onShow, onClear }: HistoryScreenProps) 
                   <span className="history__name">{entry.name}</span>
                   <span className="history__meta">
                     <span>{formatBytes(entry.size)}</span>
-                    <span>{formatDateTime(entry.receivedAt)}</span>
+                    <span>{formatDateTime(entry.receivedAt, lang)}</span>
                   </span>
                 </div>
                 <Button
                   variant="ghost"
                   size="sm"
                   onClick={() => onShow(entry.path)}
-                  aria-label={`Show ${entry.name} in folder`}
+                  aria-label={t("showInFolder", { name: entry.name })}
                 >
-                  Show
+                  {t("show")}
                 </Button>
               </motion.li>
             ))}
@@ -69,15 +71,15 @@ export function HistoryScreen({ entries, onShow, onClear }: HistoryScreenProps) 
       <Modal
         open={confirming}
         onClose={() => setConfirming(false)}
-        title="Clear history?"
-        description="The list is emptied. The files stay on disk."
+        title={t("historyConfirmTitle")}
+        description={t("historyConfirmBody")}
         footer={
           <>
             <Button variant="ghost" onClick={() => setConfirming(false)}>
-              Cancel
+              {t("cancel")}
             </Button>
             <Button variant="danger" onClick={() => void clear()}>
-              Clear
+              {t("historyConfirm")}
             </Button>
           </>
         }

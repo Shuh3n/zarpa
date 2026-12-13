@@ -1,5 +1,6 @@
 import { motion } from "motion/react";
 import type { ReactNode } from "react";
+import { useI18n } from "../i18n/I18n";
 import { transition } from "../ui/motion";
 import "./AppShell.css";
 
@@ -22,10 +23,11 @@ export function AppShell<K extends string>({
   onNavigate,
   children,
 }: AppShellProps<K>) {
+  const { t } = useI18n();
   return (
     <div className="shell">
       {items.length > 1 && (
-        <nav className="shell__nav" aria-label="Screens">
+        <nav className="shell__nav" aria-label={t("navAria")}>
           {items.map((item) => (
             <button
               key={item.key}

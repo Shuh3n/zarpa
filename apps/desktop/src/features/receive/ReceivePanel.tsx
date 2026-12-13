@@ -1,5 +1,8 @@
 import { AnimatePresence, LayoutGroup, motion } from "motion/react";
 import { useEffect, useState } from "react";
+import { describeError } from "../../i18n/errors";
+import { useI18n } from "../../i18n/I18n";
+import type { MessageKey } from "../../i18n/messages";
 import { formatBytes } from "../../lib/format";
 import logo from "../../logo-mark.svg";
 import { Button, Card, Modal, ProgressBar } from "../../ui";
@@ -8,9 +11,9 @@ import type { Address, AddressKind, ServerInfo } from "./serverInfo";
 import type { Transfer } from "./transfers";
 import "./ReceivePanel.css";
 
-const KIND_LABEL: Record<AddressKind, string> = {
-  iphoneUsb: "iPhone · USB cable",
-  network: "Wi-Fi / network",
+const KIND_LABEL: Record<AddressKind, MessageKey> = {
+  iphoneUsb: "kindIphoneUsb",
+  network: "kindNetwork",
 };
 
 const KIND_ORDER: AddressKind[] = ["iphoneUsb", "network"];
@@ -36,6 +39,7 @@ export function ReceivePanel({
   onClearFinished,
   qrSvg,
 }: ReceivePanelProps) {
+  const { t } = useI18n();
   const [chosenUrl, setChosenUrl] = useState<string | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
   const addresses = info?.addresses ?? [];
@@ -50,7 +54,7 @@ export function ReceivePanel({
     <div className="receive__connect">
       {qrUrl && <QrCode url={qrUrl} qrSvg={qrSvg} />}
       <div className="receive__addresses">
-        <h2 className="receive__label">On the phone or other PC, open:</h2>
+        <h2 className="receive__label">{t("receiveOpenOn")}</h2>
         {KIND_ORDER.map((kind) => {
           const group = addresses.filter((a) => a.kind === kind);
           if (group.length === 0) return null;
@@ -58,7 +62,7 @@ export function ReceivePanel({
           return (
             <section key={kind} className="receive__group" aria-labelledby={headingId}>
               <h3 id={headingId} className={`address__kind address__kind--${kind}`}>
-                {KIND_LABEL[kind]}
+                {t(KIND_LABEL[kind])}
               </h3>
               <ul className="receive__list">
                 <AnimatePresence initial={false}>
@@ -76,18 +80,11 @@ export function ReceivePanel({
             </section>
           );
         })}
-        {info && addresses.length === 0 && (
-          <p className="receive__muted">
-            No network found. Connect to Wi-Fi, a cable, or turn on the iPhone hotspot.
-          </p>
-        )}
-        <p className="receive__muted">
-          iPhone by cable: turn on Personal Hotspot and plug it in. Its 172.20.10.x address shows up
-          here.
-        </p>
+        {info && addresses.length === 0 && <p className="receive__muted">{t("noNetwork")}</p>}
+        <p className="receive__muted">{t("iphoneHint")}</p>
         <div>
           <button type="button" className="receive__link" onClick={() => setHelpOpen(true)}>
-            Device can&apos;t connect?
+            {t("cantConnect")}
           </button>
         </div>
       </div>
@@ -98,16 +95,16 @@ export function ReceivePanel({
     <section className="receive__section" aria-labelledby="incoming-heading">
       <div className="receive__section-head">
         <h2 id="incoming-heading" className="receive__label">
-          Incoming
+          {t("incoming")}
         </h2>
         {receiving && (
           <Button variant="ghost" size="sm" disabled={!anyFinished} onClick={onClearFinished}>
-            Clear finished
+            {t("clearFinished")}
           </Button>
         )}
       </div>
       {transfers.length === 0 ? (
-        <p className="receive__muted">Nothing incoming yet.</p>
+        <p className="receive__muted">{t("nothingIncoming")}</p>
       ) : (
         <ul className="receive__list">
           <AnimatePresence initial={false}>
@@ -127,14 +124,14 @@ export function ReceivePanel({
         <div>
           <h1 className="receive__title">Zarpa</h1>
           <p className="receive__subtitle">
-            {info?.error ? "Not receiving" : "Ready to receive files"}
+            {info?.error ? t("receiveNotReceiving") : t("receiveReady")}
           </p>
         </div>
       </header>
 
       {info?.error && (
         <p className="receive__error" role="alert">
-          {info.error}
+          {describeError(t, info.error)}
         </p>
       )}
 
@@ -146,7 +143,7 @@ export function ReceivePanel({
             </motion.div>
             {!info?.error && (
               <motion.div key="connect" layout transition={transition.slow}>
-                <Card title="Connect another device" subtitle="QR code and addresses" expandable>
+                <Card title={t("connectAnother")} subtitle={t("connectAnotherHint")} expandable>
                   {connection}
                 </Card>
               </motion.div>
@@ -168,10 +165,10 @@ export function ReceivePanel({
 
       {info && (
         <footer className="receive__footer">
-          <span className="receive__muted">Saving to</span>
+          <span className="receive__muted">{t("savingTo")}</span>
           <code className="receive__path">{info.dest}</code>
           <Button variant="ghost" onClick={onOpenFolder}>
-            Open folder
+            {t("openFolder")}
           </Button>
         </footer>
       )}
@@ -182,6 +179,7 @@ export function ReceivePanel({
 }
 
 function QrCode({ url, qrSvg }: { url: string; qrSvg: ReceivePanelProps["qrSvg"] }) {
+  const { t } = useI18n();
   const [svg, setSvg] = useState<{ url: string; markup: string } | null>(null);
 
   useEffect(() => {
@@ -204,7 +202,7 @@ function QrCode({ url, qrSvg }: { url: string; qrSvg: ReceivePanelProps["qrSvg"]
             key={svg.url}
             className="qr__image"
             src={`data:image/svg+xml;utf8,${encodeURIComponent(svg.markup)}`}
-            alt={`QR code for ${svg.url}`}
+            alt={t("qrAlt", { url: svg.url })}
             initial={{ opacity: 0, scale: 0.96 }}
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0, scale: 0.96 }}
@@ -212,7 +210,7 @@ function QrCode({ url, qrSvg }: { url: string; qrSvg: ReceivePanelProps["qrSvg"]
           />
         )}
       </AnimatePresence>
-      <span className="qr__caption">Scan with the phone camera</span>
+      <span className="qr__caption">{t("scanHint")}</span>
     </div>
   );
 }
@@ -228,6 +226,7 @@ function AddressCard({
   onCopy: ReceivePanelProps["onCopy"];
   onShowQr: () => void;
 }) {
+  const { t } = useI18n();
   const [copied, setCopied] = useState(false);
 
   const copy = async () => {
@@ -254,11 +253,11 @@ function AddressCard({
               size="sm"
               disabled={showingQr}
               onClick={onShowQr}
-              aria-label={`Show QR for ${address.url}`}
+              aria-label={t("qrAria", { url: address.url })}
             >
-              QR
+              {t("qrButton")}
             </Button>
-            <Button onClick={copy} aria-label={`Copy ${address.url}`}>
+            <Button onClick={copy} aria-label={t("copyAria", { url: address.url })}>
               <AnimatePresence mode="wait" initial={false}>
                 <motion.span
                   key={copied ? "copied" : "copy"}
@@ -267,7 +266,7 @@ function AddressCard({
                   exit={{ opacity: 0, y: -4 }}
                   transition={transition.fast}
                 >
-                  {copied ? "Copied" : "Copy"}
+                  {copied ? t("copied") : t("copy")}
                 </motion.span>
               </AnimatePresence>
             </Button>
@@ -285,6 +284,7 @@ function TransferRow({
   transfer: Transfer;
   onShowFile: ReceivePanelProps["onShowFile"];
 }) {
+  const { t } = useI18n();
   const done = transfer.status === "done";
   const fraction = transfer.size === 0 ? 1 : transfer.received / transfer.size;
   return (
@@ -308,9 +308,9 @@ function TransferRow({
             variant="ghost"
             size="sm"
             onClick={() => onShowFile(transfer.path!)}
-            aria-label={`Show ${transfer.name} in folder`}
+            aria-label={t("showInFolder", { name: transfer.name })}
           >
-            Show
+            {t("show")}
           </Button>
         )}
       </div>
@@ -328,28 +328,19 @@ function FirewallHelp({
   port: number | undefined;
   onClose: () => void;
 }) {
+  const { t } = useI18n();
   return (
     <Modal
       open={open}
       onClose={onClose}
-      title="Device can't connect?"
-      footer={<Button onClick={onClose}>Got it</Button>}
+      title={t("cantConnect")}
+      footer={<Button onClick={onClose}>{t("gotIt")}</Button>}
     >
       <ol className="help-steps">
-        <li>
-          Keep both devices on the same Wi-Fi, or plug the iPhone in with Personal Hotspot on.
-        </li>
-        <li>
-          In Windows, mark that network as <strong>Private</strong> (Settings → Network &amp;
-          internet → your network → Private network).
-        </li>
-        <li>
-          Allow Zarpa through the firewall: Windows Security → Firewall &amp; network protection →
-          Allow an app through firewall → tick Zarpa for <strong>Private networks</strong>.
-        </li>
-        <li>
-          On the phone, type the address exactly, including <code>:{port ?? 8000}</code>.
-        </li>
+        <li>{t("helpSameNetwork")}</li>
+        <li>{t("helpPrivate")}</li>
+        <li>{t("helpFirewall")}</li>
+        <li>{t("helpAddress", { port: port ?? 8000 })}</li>
       </ol>
     </Modal>
   );

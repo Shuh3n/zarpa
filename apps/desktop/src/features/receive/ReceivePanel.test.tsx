@@ -103,8 +103,10 @@ describe("ReceivePanel", () => {
   });
 
   it("shows why it is not receiving", () => {
-    setup({ info: { ...info, error: "Port 8000 is not available", addresses: [] } });
-    expect(screen.getByRole("alert")).toHaveTextContent("Port 8000 is not available");
+    setup({
+      info: { ...info, error: { kind: "portBusy", port: 8000, detail: "in use" }, addresses: [] },
+    });
+    expect(screen.getByRole("alert")).toHaveTextContent("Port 8000 is not available (in use).");
     expect(screen.getByText("Not receiving")).toBeInTheDocument();
   });
 
@@ -151,5 +153,27 @@ describe("ReceivePanel", () => {
     const usb = screen.getByRole("region", { name: "iPhone · USB cable" });
     const incoming = screen.getByRole("heading", { name: "Incoming" });
     expect(usb.compareDocumentPosition(incoming) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("speaks Spanish when Spanish is chosen", async () => {
+    const { I18nProvider } = await import("../../i18n/I18n");
+    localStorage.setItem("zarpa.language", "es");
+    render(
+      <I18nProvider>
+        <ReceivePanel
+          info={info}
+          transfers={[]}
+          onCopy={vi.fn()}
+          onOpenFolder={vi.fn()}
+          onShowFile={vi.fn()}
+          onClearFinished={vi.fn()}
+          qrSvg={vi.fn().mockResolvedValue("<svg></svg>")}
+        />
+      </I18nProvider>,
+    );
+    expect(screen.getByText("Listo para recibir archivos")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "iPhone · cable USB" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Abrir carpeta" })).toBeInTheDocument();
+    localStorage.clear();
   });
 });

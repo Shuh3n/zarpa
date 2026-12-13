@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
+import { useI18n } from "../i18n/I18n";
 import { transition } from "./motion";
 
 export type ToastTone = "info" | "success" | "warning" | "error";
@@ -69,6 +70,7 @@ export function useToast(): ShowToast {
 }
 
 function ToastItem({ toast, onDismiss }: { toast: ToastEntry; onDismiss: (id: number) => void }) {
+  const { t } = useI18n();
   const { id, title, description, tone = "info", duration = DEFAULT_DURATION_MS } = toast;
 
   useEffect(() => {
@@ -93,7 +95,7 @@ function ToastItem({ toast, onDismiss }: { toast: ToastEntry; onDismiss: (id: nu
       <button
         type="button"
         className="toast__dismiss"
-        aria-label="Dismiss"
+        aria-label={t("dismiss")}
         onClick={() => onDismiss(id)}
       >
         <svg viewBox="0 0 16 16" aria-hidden="true">
