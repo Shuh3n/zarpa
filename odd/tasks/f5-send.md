@@ -25,13 +25,13 @@ Branch: `feat/f5-send` (on top of `feat/f4-security`) · Delivery: ask-on-risk, 
 
 ## Tasks
 
-| ID  | Specs          | Route                | Status  | Commit           |
-| --- | -------------- | -------------------- | ------- | ---------------- |
-| T1  | S2, S3         | delegated (writer A) | pending |                  |
-| T2  | S5             | delegated (writer B) | pending |                  |
-| T3  | S4             | delegated (writer C) | pending |                  |
-| T4  | S2, S4, S5, S6 | inline               | done    | fc6d576, 9d919f9 |
-| T5  | S7             | inline + verifier    | done    | 35a4cd8, 458048d |
+| ID  | Specs          | Route                | Status | Commit                    |
+| --- | -------------- | -------------------- | ------ | ------------------------- |
+| T1  | S2, S3         | delegated (writer A) | done   | 70f7ac6                   |
+| T2  | S5             | delegated (writer B) | done   | 36e4f06                   |
+| T3  | S4             | delegated (writer C) | done   | 40c88e7                   |
+| T4  | S2, S4, S5, S6 | delegated (writer D) | done   | fc6d576, 9d919f9, 9384fb6 |
+| T5  | S7             | inline + verifier    | done   | 35a4cd8, 458048d          |
 
 T1 = server outbox and phone downloads. T2 = `zarpa-client` sender crate. T3 = `zarpa-discovery` crate. T4 = desktop commands, persistence and the Send screen. T5 = large-file resume test, verification and review.
 
