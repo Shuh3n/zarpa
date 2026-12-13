@@ -26,6 +26,13 @@ export const en = {
   removeDeviceBody: "It will need a new PIN to send files again.",
   remove: "Remove",
   toastDevicePaired: "Device paired",
+  settingsAsk: "Ask before receiving",
+  settingsAskHint:
+    "Each device needs your OK before it sends. It stays allowed while it keeps sending.",
+  incomingTitle: "{from} wants to send files",
+  incomingBody: "Starting with {file} ({size}).",
+  accept: "Accept",
+  decline: "Decline",
   show: "Show",
   showInFolder: "Show {name} in folder",
 
@@ -122,6 +129,13 @@ export const es: Messages = {
   removeDeviceBody: "Necesitará un PIN nuevo para volver a enviar archivos.",
   remove: "Quitar",
   toastDevicePaired: "Dispositivo vinculado",
+  settingsAsk: "Preguntar antes de recibir",
+  settingsAskHint:
+    "Cada dispositivo necesita tu permiso antes de enviar. Sigue permitido mientras siga enviando.",
+  incomingTitle: "{from} quiere enviar archivos",
+  incomingBody: "Empezando por {file} ({size}).",
+  accept: "Aceptar",
+  decline: "Rechazar",
   show: "Mostrar",
   showInFolder: "Mostrar {name} en la carpeta",
 

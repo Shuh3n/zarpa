@@ -30,6 +30,7 @@ export function SettingsScreen({
 }: SettingsScreenProps) {
   const { t, lang, pref, setPref } = useI18n();
   const [requirePin, setRequirePin] = useState(settings.requirePin);
+  const [ask, setAsk] = useState(settings.askBeforeReceiving);
   const [removing, setRemoving] = useState<PairedDevice | null>(null);
   const [dest, setDest] = useState(settings.dest);
   const [portText, setPortText] = useState(String(settings.port));
@@ -39,7 +40,10 @@ export function SettingsScreen({
   const port = Number(portText);
   const portOk = validPort(port);
   const changed =
-    dest !== settings.dest || port !== settings.port || requirePin !== settings.requirePin;
+    dest !== settings.dest ||
+    port !== settings.port ||
+    requirePin !== settings.requirePin ||
+    ask !== settings.askBeforeReceiving;
 
   const pick = async () => {
     const folder = await onPickFolder(dest);
@@ -50,7 +54,7 @@ export function SettingsScreen({
     setSaving(true);
     setError(null);
     try {
-      await onSave({ dest, port, requirePin });
+      await onSave({ dest, port, requirePin, askBeforeReceiving: ask });
     } catch (err) {
       setError(err);
     } finally {
@@ -99,6 +103,13 @@ export function SettingsScreen({
             onChange={(e) => setRequirePin(e.target.checked)}
           />
           <span>{t("settingsRequirePin")}</span>
+        </label>
+      </Card>
+
+      <Card title={t("settingsAsk")} subtitle={t("settingsAskHint")}>
+        <label className="setting setting__toggle">
+          <input type="checkbox" checked={ask} onChange={(e) => setAsk(e.target.checked)} />
+          <span>{t("settingsAsk")}</span>
         </label>
       </Card>
 

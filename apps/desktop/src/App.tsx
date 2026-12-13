@@ -5,6 +5,8 @@ import { AppShell, type NavItem } from "./app/AppShell";
 import { Gallery } from "./features/gallery/Gallery";
 import { useHistory } from "./features/history/history";
 import { HistoryScreen } from "./features/history/HistoryScreen";
+import { IncomingRequestModal } from "./features/receive/IncomingRequestModal";
+import { useIncomingRequests } from "./features/receive/incomingRequests";
 import { ReceivePanel } from "./features/receive/ReceivePanel";
 import { useServerInfo } from "./features/receive/serverInfo";
 import { useTransfers, type TransferEvent } from "./features/receive/transfers";
@@ -44,6 +46,7 @@ function Screens() {
   const { entries, clear } = useHistory();
   const { settings, save } = useSettings();
   const { access, renewPin, revoke } = useAccess();
+  const { requests, answer } = useIncomingRequests();
 
   const onTransfer = useCallback(
     (event: TransferEvent) => {
@@ -103,6 +106,7 @@ function Screens() {
         )}
         {screen === "gallery" && <Gallery />}
       </Screen>
+      <IncomingRequestModal request={requests[0] ?? null} onAnswer={answer} />
     </AppShell>
   );
 }

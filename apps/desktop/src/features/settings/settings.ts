@@ -8,6 +8,7 @@ export interface Settings {
   dest: string;
   port: number;
   requirePin: boolean;
+  askBeforeReceiving: boolean;
 }
 
 /** Mirrors the desktop `DeviceInfo`: a paired device, never its token. */

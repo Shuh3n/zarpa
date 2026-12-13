@@ -3,7 +3,12 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { SettingsScreen, type SettingsScreenProps } from "./SettingsScreen";
 
-const settings = { dest: "C:\\Users\\me\\Downloads\\Zarpa", port: 8000, requirePin: true };
+const settings = {
+  dest: "C:\\Users\\me\\Downloads\\Zarpa",
+  port: 8000,
+  requirePin: true,
+  askBeforeReceiving: false,
+};
 const devices = [{ id: "d1", name: "iPhone de Ana", pairedAt: 1_700_000_000_000 }];
 
 function setup(overrides: Partial<SettingsScreenProps> = {}) {
@@ -35,7 +40,12 @@ describe("SettingsScreen", () => {
     await userEvent.clear(port);
     await userEvent.type(port, "9000");
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
-    expect(props.onSave).toHaveBeenCalledWith({ dest: "D:\\Inbox", port: 9000, requirePin: true });
+    expect(props.onSave).toHaveBeenCalledWith({
+      dest: "D:\\Inbox",
+      port: 9000,
+      requirePin: true,
+      askBeforeReceiving: false,
+    });
   });
 
   it("keeps the folder when the picker is cancelled", async () => {
@@ -90,6 +100,13 @@ describe("SettingsScreen security", () => {
     await userEvent.click(screen.getByRole("checkbox", { name: "Require PIN" }));
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(props.onSave).toHaveBeenCalledWith({ ...settings, requirePin: false });
+  });
+
+  it("turns asking before receiving on", async () => {
+    const props = setup();
+    await userEvent.click(screen.getByRole("checkbox", { name: "Ask before receiving" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(props.onSave).toHaveBeenCalledWith({ ...settings, askBeforeReceiving: true });
   });
 
   it("lists paired devices and removes one after confirming", async () => {
