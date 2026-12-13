@@ -1,6 +1,8 @@
 //! Phone to phone: a paired phone sends a file to another paired phone through the PC.
 
-use std::path::PathBuf;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
 use axum::extract::{Query, Request, State};
 use axum::http::StatusCode;
@@ -18,9 +20,32 @@ use crate::outbox::{self, Outbox};
 pub(crate) struct Relay {
     to: String,
     from: String,
+    from_id: String,
+}
+
+/// Which paired device uploaded each received file. Only the device that uploaded a file may
+/// relay it later without sending its bytes again.
+#[derive(Clone, Default)]
+pub(crate) struct Uploaders(Arc<Mutex<HashMap<PathBuf, String>>>);
+
+impl Uploaders {
+    pub(crate) fn record(&self, saved: PathBuf, device_id: &str) {
+        let mut map = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        map.insert(saved, device_id.to_string());
+    }
+
+    fn by(&self, saved: &Path) -> Option<String> {
+        let map = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        map.get(saved).cloned()
+    }
 }
 
 impl Relay {
+    /// Whether this sender is the device that uploaded `saved`.
+    pub(crate) fn uploaded(&self, uploaders: &Uploaders, saved: &Path) -> bool {
+        uploaders.by(saved).as_deref() == Some(self.from_id.as_str())
+    }
+
     /// Offers the saved file to the target, unless it was revoked while uploading.
     pub(crate) fn offer(&self, access: &Access, outbox: &Outbox, saved: PathBuf) {
         if access.devices().iter().any(|d| d.id == self.to) {
@@ -56,10 +81,11 @@ pub(crate) async fn require_target(
     let sender = request.extensions().get::<Device>().cloned();
     let target = access.devices().into_iter().find(|d| d.id == to);
     match (sender, target) {
-        (Some(sender), Some(target)) => {
+        (Some(sender), Some(target)) if sender.id != target.id => {
             request.extensions_mut().insert(Relay {
                 to: target.id,
                 from: sender.name,
+                from_id: sender.id,
             });
             next.run(request).await
         }

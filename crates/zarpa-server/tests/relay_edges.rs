@@ -246,6 +246,36 @@ async fn a_bad_target_is_refused_before_asking_and_a_revoke_mid_upload_stops_it(
 }
 
 #[tokio::test]
+async fn a_file_another_device_sent_is_never_relayed_by_name() {
+    let f = fixture();
+    // C sent pic.bin to the PC. A guesses its name and size and asks to relay it: A never
+    // uploaded those bytes, so the PC must not hand C's file to anyone.
+    let (s, _) = upload(&f.app, Some(TOKEN_C), None, DATA).await;
+    assert_eq!(s, StatusCode::OK);
+    let st = "/api/status?name=pic.bin&size=19&to=b";
+    let (s, body) = json_of(&f.app, req("GET", st, Some(TOKEN_A), &[], b"")).await;
+    assert_eq!(
+        (s, body),
+        (StatusCode::CONFLICT, json!({"error": "nameTaken"}))
+    );
+    assert!(f.outbox.list().is_empty());
+}
+
+#[tokio::test]
+async fn a_device_cannot_relay_to_itself() {
+    let f = fixture();
+    let (s, _) = upload(&f.app, Some(TOKEN_C), None, DATA).await;
+    assert_eq!(s, StatusCode::OK);
+    let st = "/api/status?name=pic.bin&size=19&to=a";
+    let (s, body) = json_of(&f.app, req("GET", st, Some(TOKEN_A), &[], b"")).await;
+    assert_eq!(
+        (s, body),
+        (StatusCode::BAD_REQUEST, json!({"error": "unknownDevice"}))
+    );
+    assert!(f.outbox.list().is_empty());
+}
+
+#[tokio::test]
 async fn a_repeated_to_is_refused() {
     let f = fixture();
     let (s, b) = json_of(

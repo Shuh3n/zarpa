@@ -17,10 +17,11 @@ use tokio::io::AsyncWriteExt;
 use zarpa_core::safe_path::SafeRelPath;
 use zarpa_core::transfer::{self, ChunkRejection, Progress};
 
+use crate::auth::Device;
 use crate::auth::{self, Access};
 use crate::events::{self, Events, TransferEvent};
 use crate::outbox::{self, Outbox};
-use crate::relay::{self, Relay};
+use crate::relay::{self, Relay, Uploaders};
 use crate::store::FsStore;
 use crate::web;
 
@@ -30,6 +31,13 @@ struct AppState {
     events: Events,
     access: Access,
     outbox: Outbox,
+    uploaders: Uploaders,
+}
+
+impl FromRef<AppState> for Uploaders {
+    fn from_ref(state: &AppState) -> Self {
+        state.uploaders.clone()
+    }
 }
 
 impl FromRef<AppState> for Outbox {
@@ -63,6 +71,7 @@ pub fn router(dest: PathBuf, events: Events, access: Access, outbox: Outbox) -> 
         events,
         access,
         outbox,
+        uploaders: Uploaders::default(),
     };
     // Layers run outside in: the token check first, then "ask before receiving".
     let uploads = Router::new()
@@ -126,19 +135,25 @@ async fn status(
     State(store): State<Arc<FsStore>>,
     State(access): State<Access>,
     State(outbox): State<Outbox>,
+    State(uploaders): State<Uploaders>,
     relay: Option<Extension<Relay>>,
     Query(q): Query<FileQuery>,
-) -> Json<ProgressBody> {
+) -> Response {
     let path = transfer::upload_path(&q.name);
     let progress = store.progress(&path, q.size).await;
-    // The PC may already have this file (sent to it earlier): the sender will skip every chunk,
-    // so the relay is offered here instead of when the last chunk arrives.
+    // The PC may already have this file: the sender would skip every chunk, so the relay is
+    // offered here. Only if this sender uploaded it, though: a name and a size prove nothing,
+    // and another device's file must never be handed out by guessing them.
     if progress.complete
         && let Some(Extension(relay)) = relay
     {
-        relay.offer(&access, &outbox, store.absolute(&path));
+        let saved = store.absolute(&path);
+        if !relay.uploaded(&uploaders, &saved) {
+            return error(StatusCode::CONFLICT, "nameTaken");
+        }
+        relay.offer(&access, &outbox, saved);
     }
-    Json(progress.into())
+    Json(ProgressBody::from(progress)).into_response()
 }
 
 /// How long a chunk upload may stay silent before the server stops waiting for it.
@@ -148,6 +163,7 @@ async fn chunk(
     State(state): State<AppState>,
     Query(q): Query<ChunkQuery>,
     relay: Option<Extension<Relay>>,
+    device: Option<Extension<Device>>,
     headers: HeaderMap,
     body: Body,
 ) -> Response {
@@ -156,15 +172,24 @@ async fn chunk(
     };
     // The work runs in its own task so a client that disconnects cannot cancel it half way:
     // the bytes that arrived are written, the lock is released, and the client resumes.
-    tokio::spawn(receive_chunk(state, q, relay.map(|r| r.0), len, body))
-        .await
-        .unwrap_or_else(|err| error(StatusCode::INTERNAL_SERVER_ERROR, &err.to_string()))
+    let sender = device.map(|d| d.0.id);
+    tokio::spawn(receive_chunk(
+        state,
+        q,
+        relay.map(|r| r.0),
+        sender,
+        len,
+        body,
+    ))
+    .await
+    .unwrap_or_else(|err| error(StatusCode::INTERNAL_SERVER_ERROR, &err.to_string()))
 }
 
 async fn receive_chunk(
     state: AppState,
     q: ChunkQuery,
     relay: Option<Relay>,
+    sender: Option<String>,
     len: u64,
     body: Body,
 ) -> Response {
@@ -173,6 +198,7 @@ async fn receive_chunk(
         events,
         access,
         outbox,
+        uploaders,
     } = state;
     let path = transfer::upload_path(&q.name);
     let name = path.to_string();
@@ -222,6 +248,9 @@ async fn receive_chunk(
                             size: q.size,
                             path: saved.clone(),
                         });
+                        if let Some(id) = &sender {
+                            uploaders.record(saved.clone(), id);
+                        }
                         if let Some(relay) = relay {
                             relay.offer(&access, &outbox, saved);
                         }

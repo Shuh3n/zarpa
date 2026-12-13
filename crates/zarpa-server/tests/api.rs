@@ -281,6 +281,10 @@ async fn phone_page_is_served() {
     assert!(html.contains("Zarpa"));
     assert!(html.contains("/api/chunk"));
     assert!(html.contains("/api/devices"), "lists devices to relay to");
+    assert!(
+        html.contains("nameTaken"),
+        "explains a name the PC already has"
+    );
     assert!(html.contains("Enviar a este PC"), "has the Spanish texts");
     assert!(html.contains("/api/pair"), "asks for the PIN");
     assert!(html.contains("/api/outbox"), "lists downloads from the PC");

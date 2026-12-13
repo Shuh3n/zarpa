@@ -369,6 +369,7 @@
           thisPc: "This PC",
           fromDevice: "From {name}",
           unknownDevice: "That device is no longer paired.",
+          nameTaken: "The PC already has another file with this name. Rename it and try again.",
         },
         es: {
           title: "Enviar a este PC",
@@ -401,6 +402,8 @@
           thisPc: "Este PC",
           fromDevice: "De {name}",
           unknownDevice: "Ese dispositivo ya no está emparejado.",
+          nameTaken:
+            "El PC ya tiene otro archivo con este nombre. Cámbiale el nombre e inténtalo de nuevo.",
         },
       };
       // `?lang=es` or `?lang=en` overrides the browser language.
@@ -656,6 +659,9 @@
         const r = await fetch("/api/status?" + q, { cache: "no-store" });
         if (r.status === 401) throw unpaired();
         if (r.status === 403) throw notAccepted();
+        if (r.status === 409) {
+          throw Object.assign(new Error(T("nameTaken")), { fatal: true });
+        }
         if (
           r.status === 400 &&
           (
