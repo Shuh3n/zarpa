@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="front" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FF7A3D"/>
+      <stop offset="1" stop-color="#F0440C"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="#0B0D12"/>
+  <!-- folder back with tab -->
+  <path d="M96 152a32 32 0 0 1 32-32h88a24 24 0 0 1 19 9l25 31h124a32 32 0 0 1 32 32v24H96z" fill="#9A3412"/>
+  <!-- folder front, slightly tapered for weight -->
+  <path d="M84 204h344l-18 180a32 32 0 0 1-32 28H134a32 32 0 0 1-32-28z" fill="url(#front)"/>
+  <!-- signal edge -->
+  <rect x="84" y="204" width="344" height="8" fill="#22D3EE"/>
+  <!-- transfer arrow punched through -->
+  <path d="M206 360l94-94" stroke="#0B0D12" stroke-width="38" stroke-linecap="square"/>
+  <path d="M244 240h84v84z" fill="#0B0D12"/>
+</svg>
