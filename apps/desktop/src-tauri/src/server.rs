@@ -9,7 +9,7 @@ use qrcode::render::svg;
 use tokio::net::TcpListener;
 use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
-use zarpa_server::{Access, Events};
+use zarpa_server::{Access, Events, Outbox};
 
 use crate::error::AppError;
 
@@ -40,6 +40,7 @@ pub async fn start(
     port: u16,
     events: Events,
     access: Access,
+    outbox: Outbox,
 ) -> Result<Running, AppError> {
     tokio::fs::create_dir_all(&dest)
         .await
@@ -54,7 +55,7 @@ pub async fn start(
             detail: e.to_string(),
         })?;
     let (shutdown, stopped) = oneshot::channel::<()>();
-    let app = zarpa_server::router_with(dest, events, access);
+    let app = zarpa_server::router_full(dest, events, access, outbox);
     let task = tokio::spawn(zarpa_server::serve(listener, app, async {
         let _ = stopped.await;
     }));
@@ -85,9 +86,15 @@ mod tests {
     async fn stop_frees_the_port() {
         let dir = tempfile::tempdir().unwrap();
         let port = free_port();
-        let running = start(dir.path().join("in"), port, Events::new(), Access::open())
-            .await
-            .unwrap();
+        let running = start(
+            dir.path().join("in"),
+            port,
+            Events::new(),
+            Access::open(),
+            Outbox::new(),
+        )
+        .await
+        .unwrap();
         assert!(dir.path().join("in").is_dir(), "creates the folder");
         running.stop().await;
         tokio::net::TcpListener::bind((Ipv4Addr::UNSPECIFIED, port))
@@ -105,6 +112,7 @@ mod tests {
             port,
             Events::new(),
             Access::open(),
+            Outbox::new(),
         )
         .await
         .err()
@@ -119,9 +127,15 @@ mod tests {
     async fn stop_with_a_live_event_stream_still_frees_the_port() {
         let dir = tempfile::tempdir().unwrap();
         let port = free_port();
-        let running = start(dir.path().join("in"), port, Events::new(), Access::open())
-            .await
-            .unwrap();
+        let running = start(
+            dir.path().join("in"),
+            port,
+            Events::new(),
+            Access::open(),
+            Outbox::new(),
+        )
+        .await
+        .unwrap();
         let mut sse = tokio::net::TcpStream::connect(("127.0.0.1", port))
             .await
             .unwrap();
@@ -141,22 +155,40 @@ mod tests {
     async fn previous_settings_restart_after_a_failed_start() {
         let dir = tempfile::tempdir().unwrap();
         let port = free_port();
-        let first = start(dir.path().join("a"), port, Events::new(), Access::open())
-            .await
-            .unwrap();
+        let first = start(
+            dir.path().join("a"),
+            port,
+            Events::new(),
+            Access::open(),
+            Outbox::new(),
+        )
+        .await
+        .unwrap();
         let taken = std::net::TcpListener::bind((Ipv4Addr::UNSPECIFIED, 0)).unwrap();
         let busy = taken.local_addr().unwrap().port();
         first.stop().await;
         assert!(
-            start(dir.path().join("b"), busy, Events::new(), Access::open())
-                .await
-                .is_err()
-        );
-        start(dir.path().join("a"), port, Events::new(), Access::open())
+            start(
+                dir.path().join("b"),
+                busy,
+                Events::new(),
+                Access::open(),
+                Outbox::new()
+            )
             .await
-            .expect("restarts with the previous settings")
-            .stop()
-            .await;
+            .is_err()
+        );
+        start(
+            dir.path().join("a"),
+            port,
+            Events::new(),
+            Access::open(),
+            Outbox::new(),
+        )
+        .await
+        .expect("restarts with the previous settings")
+        .stop()
+        .await;
     }
 
     #[test]

@@ -30,6 +30,7 @@ tauri-plugin-dialog = "2.7.3"
 zarpa-client = { version = "0.1.0", path = "../../../crates/zarpa-client" }
 zarpa-discovery = { version = "0.1.0", path = "../../../crates/zarpa-discovery" }
 tokio-util = "0.7.20"
+getrandom = "0.4.4"
 
 [lints]
 workspace = true
