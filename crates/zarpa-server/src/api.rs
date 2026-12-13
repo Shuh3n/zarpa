@@ -23,6 +23,7 @@ type AppState = Arc<FsStore>;
 pub fn router(dest: PathBuf) -> Router {
     Router::new()
         .route("/", get(web::index))
+        .route("/tokens.css", get(web::tokens))
         .route("/api/status", get(status))
         .route("/api/chunk", put(chunk))
         .with_state(Arc::new(FsStore::new(dest)))

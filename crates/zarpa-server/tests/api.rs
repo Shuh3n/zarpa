@@ -238,3 +238,19 @@ async fn phone_page_is_served() {
     assert!(html.contains("Zarpa"));
     assert!(html.contains("/api/chunk"));
 }
+
+#[tokio::test]
+async fn design_tokens_are_served_as_css() {
+    let (_dir, app) = app();
+    let res = app
+        .oneshot(Request::get("/tokens.css").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(
+        res.headers()[header::CONTENT_TYPE],
+        "text/css; charset=utf-8"
+    );
+    let css = res.into_body().collect().await.unwrap().to_bytes();
+    assert!(String::from_utf8_lossy(&css).contains("--c-primary"));
+}
