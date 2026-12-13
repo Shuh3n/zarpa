@@ -8,6 +8,14 @@ import { HistoryScreen } from "./features/history/HistoryScreen";
 import { IncomingRequestModal } from "./features/receive/IncomingRequestModal";
 import { useIncomingRequests } from "./features/receive/incomingRequests";
 import { ReceivePanel } from "./features/receive/ReceivePanel";
+import {
+  pickFiles,
+  pickFolderToSend,
+  useOutbox,
+  usePeers,
+  useSendJobs,
+} from "./features/send/send";
+import { SendScreen } from "./features/send/SendScreen";
 import { useServerInfo } from "./features/receive/serverInfo";
 import { useTransfers, type TransferEvent } from "./features/receive/transfers";
 import { pickFolder, useAccess, useSettings, type Settings } from "./features/settings/settings";
@@ -16,7 +24,7 @@ import { I18nProvider, useI18n } from "./i18n/I18n";
 import { formatBytes } from "./lib/format";
 import { Screen, ToastProvider, useToast } from "./ui";
 
-type ScreenKey = "receive" | "history" | "settings" | "gallery";
+type ScreenKey = "receive" | "send" | "history" | "settings" | "gallery";
 
 const qrSvg = (text: string) => invoke<string>("qr_svg", { text });
 const showFile = (path: string) => void revealItemInDir(path);
@@ -38,6 +46,7 @@ function Screens() {
   const { t } = useI18n();
   const nav: NavItem<ScreenKey>[] = [
     { key: "receive", label: t("navReceive") },
+    { key: "send", label: t("navSend") },
     { key: "history", label: t("navHistory") },
     { key: "settings", label: t("navSettings") },
     ...(import.meta.env.DEV ? [{ key: "gallery" as const, label: t("navDesign") }] : []),
@@ -47,6 +56,19 @@ function Screens() {
   const { settings, save } = useSettings();
   const { access, renewPin, revoke } = useAccess();
   const { requests, answer } = useIncomingRequests();
+  const peers = usePeers();
+  const outbox = useOutbox();
+  const sendJobs = useSendJobs();
+
+  const addToOutbox = async () => {
+    const paths = await pickFiles();
+    if (!paths) return;
+    try {
+      await outbox.add(paths);
+    } catch (err) {
+      console.warn("outbox_add failed", err);
+    }
+  };
 
   const onTransfer = useCallback(
     (event: TransferEvent) => {
@@ -89,6 +111,21 @@ function Screens() {
             pin={access?.requirePin ? access.pin : null}
             onRenewPin={renewPin}
             qrSvg={qrSvg}
+          />
+        )}
+        {screen === "send" && (
+          <SendScreen
+            peers={peers}
+            jobs={sendJobs.jobs}
+            outbox={outbox.items}
+            onPickFiles={pickFiles}
+            onPickFolder={pickFolderToSend}
+            onSend={sendJobs.send}
+            onPair={sendJobs.pair}
+            onCancel={sendJobs.cancel}
+            onClearFinished={sendJobs.clearFinished}
+            onOutboxAdd={() => void addToOutbox()}
+            onOutboxRemove={(id) => void outbox.remove(id)}
           />
         )}
         {screen === "history" && (
