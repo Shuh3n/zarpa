@@ -53,7 +53,7 @@ function Screens() {
     },
     [toast],
   );
-  const transfers = useTransfers(onTransfer);
+  const { transfers, clearFinished } = useTransfers(onTransfer);
 
   const saveSettings = async (next: Settings) => {
     await save(next);
@@ -73,6 +73,7 @@ function Screens() {
               if (info) showFile(info.dest);
             }}
             onShowFile={showFile}
+            onClearFinished={clearFinished}
             qrSvg={qrSvg}
           />
         )}

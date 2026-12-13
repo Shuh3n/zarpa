@@ -1,5 +1,5 @@
 import { listen } from "@tauri-apps/api/event";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 /** Mirrors `zarpa_server::TransferEvent`. */
 export type TransferEvent =
@@ -50,8 +50,16 @@ export function applyTransferEvent(list: Transfer[], event: TransferEvent): Tran
   return [next, ...list].slice(0, VISIBLE);
 }
 
+/** Pure: the list without finished transfers. */
+export function withoutFinished(list: Transfer[]): Transfer[] {
+  return list.filter((t) => t.status !== "done");
+}
+
 /** Live transfers from the "transfer" Tauri event. `onEvent` runs for every event. */
-export function useTransfers(onEvent?: (event: TransferEvent) => void): Transfer[] {
+export function useTransfers(onEvent?: (event: TransferEvent) => void): {
+  transfers: Transfer[];
+  clearFinished: () => void;
+} {
   const [transfers, setTransfers] = useState<Transfer[]>([]);
 
   useEffect(() => {
@@ -64,5 +72,6 @@ export function useTransfers(onEvent?: (event: TransferEvent) => void): Transfer
     };
   }, [onEvent]);
 
-  return transfers;
+  const clearFinished = useCallback(() => setTransfers(withoutFinished), []);
+  return { transfers, clearFinished };
 }

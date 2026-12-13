@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { ReceivePanel, type ReceivePanelProps } from "./ReceivePanel";
 import type { ServerInfo } from "./serverInfo";
+import type { Transfer } from "./transfers";
 
 const info: ServerInfo = {
   port: 8000,
@@ -21,6 +22,7 @@ function setup(overrides: Partial<ReceivePanelProps> = {}) {
     onCopy: vi.fn().mockResolvedValue(undefined),
     onOpenFolder: vi.fn(),
     onShowFile: vi.fn(),
+    onClearFinished: vi.fn(),
     qrSvg: vi.fn().mockResolvedValue("<svg data-testid='qr'></svg>"),
     ...overrides,
   };
@@ -104,5 +106,50 @@ describe("ReceivePanel", () => {
     setup({ info: { ...info, error: "Port 8000 is not available", addresses: [] } });
     expect(screen.getByRole("alert")).toHaveTextContent("Port 8000 is not available");
     expect(screen.getByText("Not receiving")).toBeInTheDocument();
+  });
+
+  describe("while receiving", () => {
+    const transfers: Transfer[] = [
+      { key: "a:100", name: "a.mov", size: 100, received: 40, status: "active" },
+      { key: "b:10", name: "b.jpg", size: 10, received: 10, status: "done", path: "C:\\b.jpg" },
+    ];
+
+    it("shows incoming transfers first and folds the connection details", async () => {
+      setup({ transfers });
+      const incoming = screen.getByRole("heading", { name: "Incoming" });
+      const connect = screen.getByRole("button", { name: /connect another device/i });
+      expect(
+        incoming.compareDocumentPosition(connect) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+      expect(connect).toHaveAttribute("aria-expanded", "false");
+      expect(screen.queryByText("http://172.20.10.2:8000")).not.toBeInTheDocument();
+
+      await userEvent.click(connect);
+      expect(screen.getByText("http://172.20.10.2:8000")).toBeInTheDocument();
+      expect(
+        await screen.findByRole("img", { name: "QR code for http://172.20.10.2:8000" }),
+      ).toBeInTheDocument();
+    });
+
+    it("clears finished transfers on request", async () => {
+      const props = setup({ transfers });
+      await userEvent.click(screen.getByRole("button", { name: "Clear finished" }));
+      expect(props.onClearFinished).toHaveBeenCalledTimes(1);
+    });
+
+    it("offers no clearing while nothing has finished", () => {
+      setup({ transfers: [transfers[0]] });
+      expect(screen.getByRole("button", { name: "Clear finished" })).toBeDisabled();
+    });
+  });
+
+  it("shows the connection details first while nothing is arriving", () => {
+    setup();
+    expect(
+      screen.queryByRole("button", { name: /connect another device/i }),
+    ).not.toBeInTheDocument();
+    const usb = screen.getByRole("region", { name: "iPhone · USB cable" });
+    const incoming = screen.getByRole("heading", { name: "Incoming" });
+    expect(usb.compareDocumentPosition(incoming) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });

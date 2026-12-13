@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyTransferEvent, type Transfer } from "./transfers";
+import { applyTransferEvent, withoutFinished, type Transfer } from "./transfers";
 
 const progress = (name: string, received: number, size = 100) =>
   ({ type: "progress", name, size, received }) as const;
@@ -71,5 +71,17 @@ describe("applyTransferEvent", () => {
     expect(list).toEqual([
       { key: "a.jpg:100", name: "a.jpg", size: 100, received: 30, status: "active" },
     ]);
+  });
+
+  it("drops finished transfers and keeps the rest", () => {
+    let list = applyTransferEvent([], progress("a.jpg", 100));
+    list = applyTransferEvent(list, {
+      type: "completed",
+      name: "a.jpg",
+      size: 100,
+      path: "C:\\a.jpg",
+    });
+    list = applyTransferEvent(list, progress("b.jpg", 10));
+    expect(withoutFinished(list).map((t) => t.name)).toEqual(["b.jpg"]);
   });
 });

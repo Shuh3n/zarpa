@@ -35,4 +35,6 @@ Branch: `feat/f3-desktop-ui` (on top of `feat/f2-design-system`) · Delivery: as
   - a settings disk-write failure no longer reports the save as failed.
 
   Added its two regression tests: stopping with a live event stream, and restarting the previous settings after a failed start. Left as known and minor: the 3 s restart delay while an SSE client is connected; mid-chunk progress for a body longer than declared; history events lost if the forwarder lags past 1024 events.
+
 - **L7** Automated review offered (high risk, item 4 named); the user chose "Omitir esta vez". No review record for this change.
+- **L8** (2026-12-13) User: "Está bien, pero cuando se hace una conexión con un dispositivo debería como aparece más arriba los de las actualizaciones, o es mejor que quede así? Porque tengo que bajar un poco para ver los incoming". Agreed design: while transfers exist, Incoming moves to the top with an animation, and the QR and addresses fold into an expandable "Connect another device" card. "Clear finished" empties the finished ones; with an empty list the initial layout returns. User: "Sí, impleméntalo así". RED: 4 tests; GREEN: 51 Vitest tests.

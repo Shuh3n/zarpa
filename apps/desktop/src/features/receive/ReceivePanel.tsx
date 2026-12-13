@@ -1,4 +1,4 @@
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, LayoutGroup, motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { formatBytes } from "../../lib/format";
 import logo from "../../logo-mark.svg";
@@ -21,6 +21,7 @@ export interface ReceivePanelProps {
   onCopy: (url: string) => Promise<void>;
   onOpenFolder: () => void;
   onShowFile: (path: string) => void;
+  onClearFinished: () => void;
   /** SVG markup of a QR code for `url`. */
   qrSvg: (url: string) => Promise<string>;
 }
@@ -32,12 +33,92 @@ export function ReceivePanel({
   onCopy,
   onOpenFolder,
   onShowFile,
+  onClearFinished,
   qrSvg,
 }: ReceivePanelProps) {
   const [chosenUrl, setChosenUrl] = useState<string | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
   const addresses = info?.addresses ?? [];
   const qrUrl = addresses.find((a) => a.url === chosenUrl)?.url ?? addresses[0]?.url ?? null;
+
+  // While files arrive, progress matters most: it moves to the top and the connection
+  // details fold away (one click to reopen them for another device).
+  const receiving = transfers.length > 0;
+  const anyFinished = transfers.some((t) => t.status === "done");
+
+  const connection = (
+    <div className="receive__connect">
+      {qrUrl && <QrCode url={qrUrl} qrSvg={qrSvg} />}
+      <div className="receive__addresses">
+        <h2 className="receive__label">On the phone or other PC, open:</h2>
+        {KIND_ORDER.map((kind) => {
+          const group = addresses.filter((a) => a.kind === kind);
+          if (group.length === 0) return null;
+          const headingId = `kind-${kind}`;
+          return (
+            <section key={kind} className="receive__group" aria-labelledby={headingId}>
+              <h3 id={headingId} className={`address__kind address__kind--${kind}`}>
+                {KIND_LABEL[kind]}
+              </h3>
+              <ul className="receive__list">
+                <AnimatePresence initial={false}>
+                  {group.map((address) => (
+                    <AddressCard
+                      key={address.url}
+                      address={address}
+                      showingQr={address.url === qrUrl}
+                      onCopy={onCopy}
+                      onShowQr={() => setChosenUrl(address.url)}
+                    />
+                  ))}
+                </AnimatePresence>
+              </ul>
+            </section>
+          );
+        })}
+        {info && addresses.length === 0 && (
+          <p className="receive__muted">
+            No network found. Connect to Wi-Fi, a cable, or turn on the iPhone hotspot.
+          </p>
+        )}
+        <p className="receive__muted">
+          iPhone by cable: turn on Personal Hotspot and plug it in. Its 172.20.10.x address shows up
+          here.
+        </p>
+        <div>
+          <button type="button" className="receive__link" onClick={() => setHelpOpen(true)}>
+            Device can&apos;t connect?
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+
+  const incoming = (
+    <section className="receive__section" aria-labelledby="incoming-heading">
+      <div className="receive__section-head">
+        <h2 id="incoming-heading" className="receive__label">
+          Incoming
+        </h2>
+        {receiving && (
+          <Button variant="ghost" size="sm" disabled={!anyFinished} onClick={onClearFinished}>
+            Clear finished
+          </Button>
+        )}
+      </div>
+      {transfers.length === 0 ? (
+        <p className="receive__muted">Nothing incoming yet.</p>
+      ) : (
+        <ul className="receive__list">
+          <AnimatePresence initial={false}>
+            {transfers.map((transfer) => (
+              <TransferRow key={transfer.key} transfer={transfer} onShowFile={onShowFile} />
+            ))}
+          </AnimatePresence>
+        </ul>
+      )}
+    </section>
+  );
 
   return (
     <main className="receive">
@@ -51,74 +132,39 @@ export function ReceivePanel({
         </div>
       </header>
 
-      {info?.error ? (
+      {info?.error && (
         <p className="receive__error" role="alert">
           {info.error}
         </p>
-      ) : (
-        <div className="receive__connect">
-          {qrUrl && <QrCode url={qrUrl} qrSvg={qrSvg} />}
-          <div className="receive__addresses">
-            <h2 className="receive__label">On the phone or other PC, open:</h2>
-            {KIND_ORDER.map((kind) => {
-              const group = addresses.filter((a) => a.kind === kind);
-              if (group.length === 0) return null;
-              const headingId = `kind-${kind}`;
-              return (
-                <section key={kind} className="receive__group" aria-labelledby={headingId}>
-                  <h3 id={headingId} className={`address__kind address__kind--${kind}`}>
-                    {KIND_LABEL[kind]}
-                  </h3>
-                  <ul className="receive__list">
-                    <AnimatePresence initial={false}>
-                      {group.map((address) => (
-                        <AddressCard
-                          key={address.url}
-                          address={address}
-                          showingQr={address.url === qrUrl}
-                          onCopy={onCopy}
-                          onShowQr={() => setChosenUrl(address.url)}
-                        />
-                      ))}
-                    </AnimatePresence>
-                  </ul>
-                </section>
-              );
-            })}
-            {info && addresses.length === 0 && (
-              <p className="receive__muted">
-                No network found. Connect to Wi-Fi, a cable, or turn on the iPhone hotspot.
-              </p>
-            )}
-            <p className="receive__muted">
-              iPhone by cable: turn on Personal Hotspot and plug it in. Its 172.20.10.x address
-              shows up here.
-            </p>
-            <div>
-              <button type="button" className="receive__link" onClick={() => setHelpOpen(true)}>
-                Device can&apos;t connect?
-              </button>
-            </div>
-          </div>
-        </div>
       )}
 
-      <section className="receive__section" aria-labelledby="incoming-heading">
-        <h2 id="incoming-heading" className="receive__label">
-          Incoming
-        </h2>
-        {transfers.length === 0 ? (
-          <p className="receive__muted">Nothing incoming yet.</p>
+      <LayoutGroup>
+        {receiving ? (
+          <>
+            <motion.div key="incoming" layout transition={transition.slow}>
+              {incoming}
+            </motion.div>
+            {!info?.error && (
+              <motion.div key="connect" layout transition={transition.slow}>
+                <Card title="Connect another device" subtitle="QR code and addresses" expandable>
+                  {connection}
+                </Card>
+              </motion.div>
+            )}
+          </>
         ) : (
-          <ul className="receive__list">
-            <AnimatePresence initial={false}>
-              {transfers.map((transfer) => (
-                <TransferRow key={transfer.key} transfer={transfer} onShowFile={onShowFile} />
-              ))}
-            </AnimatePresence>
-          </ul>
+          <>
+            {!info?.error && (
+              <motion.div key="connect" layout transition={transition.slow}>
+                {connection}
+              </motion.div>
+            )}
+            <motion.div key="incoming" layout transition={transition.slow}>
+              {incoming}
+            </motion.div>
+          </>
         )}
-      </section>
+      </LayoutGroup>
 
       {info && (
         <footer className="receive__footer">
