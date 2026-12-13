@@ -15,14 +15,17 @@ Branch: `feat/f3-desktop-ui` (on top of `feat/f2-design-system`) · Delivery: as
 
 ## Tasks
 
-| ID  | Specs      | Route  | Status  | Commit |
-| --- | ---------- | ------ | ------- | ------ |
-| T1  | S2         | inline | pending |        |
-| T2  | S4, S5     | inline | pending |        |
-| T3  | S3, S6, S7 | inline | pending |        |
-| T4  | S4, S5, S7 | inline | pending |        |
+| ID  | Specs      | Route  | Status | Commit  |
+| --- | ---------- | ------ | ------ | ------- |
+| T1  | S2         | inline | done   | 1e754aa |
+| T2  | S4, S5     | inline | done   | 04d4041 |
+| T3  | S3, S6, S7 | inline | done   | 8960ed1 |
+| T4  | S4, S5, S7 | inline | done   | 8960ed1 |
 
 ## Log
 
 - **L1** (2026-12-13) User: "Arranca la fase 3".
 - **L2** Route: inline. No writer trigger: the units share the event types and Tauri state. Expected risk: item 5 (new dependencies: `qrcode`, `tauri-plugin-dialog`) and item 4 (server restart and shutdown).
+- **L3** RED observed: server event tests (compile), 11 desktop Rust tests (`todo!()`), and 5 frontend suites. GREEN: 6 server event tests, 12 desktop tests, 45 Vitest tests. The 1 MiB intra-chunk progress test was written after the code.
+- **L4** End to end against the running dev app: uploaded `zarpa-e2e3/folder/a.bin` (3 MB) in two chunks through `127.0.0.1:8000`. The SSE stream showed progress at 1.3 MB, 2 MB and 3 MB plus completion; the file is byte-identical; `history.json` got the entry. Test file removed afterwards. Not checked: the window UI itself, a save in Settings, and a real iPhone.
+- **L5** Stopping the server waits 3 s for open requests, then drops it, because SSE streams never end on their own.

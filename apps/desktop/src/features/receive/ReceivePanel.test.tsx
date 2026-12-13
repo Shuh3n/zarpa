@@ -1,7 +1,7 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import { ReceivePanel } from "./ReceivePanel";
+import { ReceivePanel, type ReceivePanelProps } from "./ReceivePanel";
 import type { ServerInfo } from "./serverInfo";
 
 const info: ServerInfo = {
@@ -14,40 +14,95 @@ const info: ServerInfo = {
   ],
 };
 
+function setup(overrides: Partial<ReceivePanelProps> = {}) {
+  const props: ReceivePanelProps = {
+    info,
+    transfers: [],
+    onCopy: vi.fn().mockResolvedValue(undefined),
+    onOpenFolder: vi.fn(),
+    onShowFile: vi.fn(),
+    qrSvg: vi.fn().mockResolvedValue("<svg data-testid='qr'></svg>"),
+    ...overrides,
+  };
+  render(<ReceivePanel {...props} />);
+  return props;
+}
+
 describe("ReceivePanel", () => {
-  it("lists every address with its link type", () => {
-    render(<ReceivePanel info={info} onCopy={vi.fn()} onOpenFolder={vi.fn()} />);
-    expect(screen.getByText("http://172.20.10.2:8000")).toBeInTheDocument();
-    expect(screen.getByText("iPhone · USB cable")).toBeInTheDocument();
-    expect(screen.getByText("http://192.168.1.20:8000")).toBeInTheDocument();
-    expect(screen.getByText("Wi-Fi / network")).toBeInTheDocument();
+  it("groups addresses by link type", () => {
+    setup();
+    const usb = screen.getByRole("region", { name: "iPhone · USB cable" });
+    expect(within(usb).getByText("http://172.20.10.2:8000")).toBeInTheDocument();
+    const wifi = screen.getByRole("region", { name: "Wi-Fi / network" });
+    expect(within(wifi).getByText("http://192.168.1.20:8000")).toBeInTheDocument();
     expect(screen.getByText(info.dest)).toBeInTheDocument();
   });
 
+  it("shows a QR code for the first address and switches on request", async () => {
+    const props = setup();
+    const qr = await screen.findByRole("img", { name: "QR code for http://172.20.10.2:8000" });
+    expect(qr.getAttribute("src")).toMatch(/^data:image\/svg\+xml/);
+    expect(props.qrSvg).toHaveBeenCalledWith("http://172.20.10.2:8000");
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Show QR for http://192.168.1.20:8000" }),
+    );
+    expect(
+      await screen.findByRole("img", { name: "QR code for http://192.168.1.20:8000" }),
+    ).toBeInTheDocument();
+  });
+
   it("copies an address and confirms it", async () => {
-    const onCopy = vi.fn().mockResolvedValue(undefined);
-    render(<ReceivePanel info={info} onCopy={onCopy} onOpenFolder={vi.fn()} />);
+    const props = setup();
     await userEvent.click(screen.getByRole("button", { name: "Copy http://192.168.1.20:8000" }));
-    expect(onCopy).toHaveBeenCalledWith("http://192.168.1.20:8000");
+    expect(props.onCopy).toHaveBeenCalledWith("http://192.168.1.20:8000");
     expect(await screen.findByText("Copied")).toBeInTheDocument();
   });
 
   it("opens the destination folder", async () => {
-    const onOpenFolder = vi.fn();
-    render(<ReceivePanel info={info} onCopy={vi.fn()} onOpenFolder={onOpenFolder} />);
+    const props = setup();
     await userEvent.click(screen.getByRole("button", { name: "Open folder" }));
-    expect(onOpenFolder).toHaveBeenCalledTimes(1);
+    expect(props.onOpenFolder).toHaveBeenCalledTimes(1);
+  });
+
+  it("lists live transfers with their progress", async () => {
+    const props = setup({
+      transfers: [
+        { key: "a:100", name: "clips/a.mov", size: 100, received: 40, status: "active" },
+        {
+          key: "b:10",
+          name: "b.jpg",
+          size: 10,
+          received: 10,
+          status: "done",
+          path: "C:\\Zarpa\\b.jpg",
+        },
+      ],
+    });
+    expect(screen.getByRole("progressbar", { name: "clips/a.mov" })).toHaveAttribute(
+      "aria-valuenow",
+      "40",
+    );
+    expect(screen.getByRole("progressbar", { name: "b.jpg" })).toHaveClass("progress--success");
+    await userEvent.click(screen.getByRole("button", { name: "Show b.jpg in folder" }));
+    expect(props.onShowFile).toHaveBeenCalledWith("C:\\Zarpa\\b.jpg");
+  });
+
+  it("says when nothing is arriving", () => {
+    setup();
+    expect(screen.getByText("Nothing incoming yet.")).toBeInTheDocument();
+  });
+
+  it("explains how to let devices through the firewall", async () => {
+    setup();
+    await userEvent.click(screen.getByRole("button", { name: "Device can't connect?" }));
+    const dialog = screen.getByRole("dialog", { name: "Device can't connect?" });
+    expect(dialog).toHaveTextContent("Private networks");
   });
 
   it("shows why it is not receiving", () => {
-    render(
-      <ReceivePanel
-        info={{ ...info, error: "port 8000 is not available", addresses: [] }}
-        onCopy={vi.fn()}
-        onOpenFolder={vi.fn()}
-      />,
-    );
-    expect(screen.getByRole("alert")).toHaveTextContent("port 8000 is not available");
+    setup({ info: { ...info, error: "Port 8000 is not available", addresses: [] } });
+    expect(screen.getByRole("alert")).toHaveTextContent("Port 8000 is not available");
     expect(screen.getByText("Not receiving")).toBeInTheDocument();
   });
 });

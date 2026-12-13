@@ -1,0 +1,28 @@
+/* Shared layout for the app screens. */
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 40px 32px;
+}
+
+.page__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.page__title {
+  margin: 0;
+  font: 700 28px/1.1 var(--font-display);
+}
+
+.page__empty {
+  margin: 0;
+  padding: 40px 0;
+  color: var(--c-muted);
+  text-align: center;
+}
