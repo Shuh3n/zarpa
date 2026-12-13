@@ -41,6 +41,8 @@ struct Pending {
     /// The device asking: its paired id, or its address.
     key: String,
     answer: watch::Sender<Option<bool>>,
+    /// Requests still waiting on this question; it closes when the last one hangs up.
+    waiters: usize,
 }
 
 struct State {
@@ -106,8 +108,10 @@ impl Approvals {
                 state.pending.keys().cloned().collect()
             }
         };
+        // Waiting devices go ahead, but that is not an acceptance: switching it back on
+        // asks them again.
         for id in open {
-            self.answer(&id, true);
+            self.resolve(&id, true, false);
         }
     }
 
@@ -125,11 +129,17 @@ impl Approvals {
 
     /// Answers question `id`. False if it is no longer open.
     pub fn answer(&self, id: &str, accept: bool) -> bool {
+        self.resolve(id, accept, true)
+    }
+
+    /// Closes question `id` with `accept`; `remember` records the device as accepted.
+    fn resolve(&self, id: &str, accept: bool, remember: bool) -> bool {
         let Some(pending) = ({
             let mut state = self.state();
             let pending = state.pending.remove(id);
             if let Some(p) = &pending
                 && accept
+                && remember
             {
                 state.accepted.insert(p.key.clone(), Instant::now());
             }
@@ -168,7 +178,8 @@ impl Approvals {
         }
         let (id, mut answer) = {
             let mut state = self.state();
-            if let Some(p) = state.pending.values().find(|p| p.key == key) {
+            if let Some(p) = state.pending.values_mut().find(|p| p.key == key) {
+                p.waiters += 1;
                 (p.request.id.clone(), p.answer.subscribe())
             } else {
                 let id = state.next_id.to_string();
@@ -186,6 +197,7 @@ impl Approvals {
                         request: request.clone(),
                         key: key.to_string(),
                         answer: sender,
+                        waiters: 1,
                     },
                 );
                 let _ = self.events.send(ApprovalEvent::Requested {
@@ -197,6 +209,11 @@ impl Approvals {
                 (id, receiver)
             }
         };
+        // If this request is dropped (the device hung up), the guard lets the question go.
+        let _waiter = Waiter {
+            approvals: self,
+            id: &id,
+        };
         let decided = tokio::time::timeout(self.timeout, answer.wait_for(Option::is_some)).await;
         match decided {
             Ok(Ok(value)) => value.unwrap_or(false),
@@ -205,6 +222,30 @@ impl Approvals {
                 self.answer(&id, false);
                 false
             }
+        }
+    }
+}
+
+/// One request waiting on a question. Dropping the last one closes the question as declined.
+struct Waiter<'a> {
+    approvals: &'a Approvals,
+    id: &'a str,
+}
+
+impl Drop for Waiter<'_> {
+    fn drop(&mut self) {
+        let last = {
+            let mut state = self.approvals.state();
+            match state.pending.get_mut(self.id) {
+                Some(p) => {
+                    p.waiters -= 1;
+                    p.waiters == 0
+                }
+                None => false,
+            }
+        };
+        if last {
+            self.approvals.resolve(self.id, false, false);
         }
     }
 }

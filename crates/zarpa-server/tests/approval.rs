@@ -209,3 +209,69 @@ async fn without_a_pin_the_requester_is_named_by_address() {
     access.approvals().answer(&id, true);
     assert_eq!(waiting.await.unwrap().0, StatusCode::OK);
 }
+
+#[tokio::test]
+async fn turning_the_setting_off_and_on_asks_waiting_devices_again() {
+    let (_dir, app, access) = app(Duration::from_secs(10));
+    let mut events = access.approvals().subscribe();
+    let waiting = tokio::spawn({
+        let app = app.clone();
+        async move { call(&app, status()).await }
+    });
+    next_request(&mut events).await;
+    access.approvals().set_enabled(false);
+    assert_eq!(waiting.await.unwrap().0, StatusCode::OK);
+    access.approvals().set_enabled(true);
+    let (code, body) = call(&app, chunk()).await;
+    assert_eq!(
+        code,
+        StatusCode::FORBIDDEN,
+        "letting it in while off is no acceptance"
+    );
+    assert_eq!(body, json!({ "error": "notAccepted" }));
+}
+
+#[tokio::test]
+async fn question_closes_when_the_device_hangs_up() {
+    let (_dir, app, access) = app(Duration::from_secs(10));
+    let mut events = access.approvals().subscribe();
+    let waiting = tokio::spawn({
+        let app = app.clone();
+        async move { call(&app, status()).await }
+    });
+    let id = next_request(&mut events).await;
+    waiting.abort();
+    let resolved = tokio::time::timeout(Duration::from_secs(2), events.recv())
+        .await
+        .expect("the PC's question closes")
+        .unwrap();
+    assert_eq!(
+        resolved,
+        ApprovalEvent::Resolved {
+            id,
+            accepted: false
+        }
+    );
+    assert!(access.approvals().pending().is_empty());
+}
+
+#[tokio::test]
+async fn question_stays_while_another_request_still_waits() {
+    let (_dir, app, access) = app(Duration::from_secs(10));
+    let mut events = access.approvals().subscribe();
+    let first = tokio::spawn({
+        let app = app.clone();
+        async move { call(&app, status()).await }
+    });
+    let id = next_request(&mut events).await;
+    let second = tokio::spawn({
+        let app = app.clone();
+        async move { call(&app, status()).await }
+    });
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    first.abort();
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert_eq!(access.approvals().pending().len(), 1);
+    access.approvals().answer(&id, true);
+    assert_eq!(second.await.unwrap().0, StatusCode::OK);
+}
