@@ -193,6 +193,13 @@ describe("SendScreen", () => {
     expect(props.onOutboxRemove).toHaveBeenCalledWith("o1");
   });
 
+  it("shows who a relayed file is from and for", () => {
+    setup({
+      outbox: [{ id: "r1", name: "photo.jpg", size: 2048, from: "Ana", forName: "Luis" }],
+    });
+    expect(screen.getByText("2.0 KB · From Ana · For Luis")).toBeInTheDocument();
+  });
+
   it("speaks Spanish", () => {
     localStorage.setItem("zarpa.language", "es");
     try {

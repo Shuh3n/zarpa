@@ -192,7 +192,15 @@ export function SendScreen({
                   >
                     <div className="send__text">
                       <span className="send__name">{item.name}</span>
-                      <span className="send__meta">{formatBytes(item.size)}</span>
+                      <span className="send__meta">
+                        {[
+                          formatBytes(item.size),
+                          item.from && t("sendFromDevice", { name: item.from }),
+                          item.forName && t("sendForDevice", { name: item.forName }),
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </span>
                     </div>
                     <Button
                       variant="ghost"
