@@ -1,0 +1,33 @@
+# F4 — Security
+
+Objective: only devices paired with a PIN shown on the PC can send files; uploads that do not fit on disk are refused up front.
+Branch: `feat/f4-security` (on top of `feat/i18n-es`) · Delivery: ask-on-risk · Runner: `cargo test --workspace`, `npm test`.
+
+## Specs
+
+- **S1** Roadmap F4: "PIN pairing, session tokens, optional "accept incoming?" modal, upload size/disk checks". Done when: "Unpaired client gets 401; tests for it".
+- **S2** Pairing: the PC shows a 6-digit PIN. The phone page asks for it (`POST /api/pair` with `{pin, name}`). A correct PIN returns a random session token, also set as an `HttpOnly; SameSite=Strict` cookie. The PIN changes after every successful pairing, and the user can ask for a new one.
+- **S3** Every upload API (`/api/status`, `/api/chunk`, `/api/events`) answers `401 {"error":"unpaired"}` without a valid token (cookie or `Authorization: Bearer`). The page `/`, `/tokens.css`, `/api/pair` and `/api/session` stay public.
+- **S4** Guessing: after 5 wrong PINs, pairing is locked for 30 s (`429` with `retryAfter`). PINs are compared in constant time.
+- **S5** Paired devices are remembered across restarts and can be revoked from Settings. A revoked token gets 401 at once.
+- **S6** Settings has "Require PIN" (on by default). Off means any device on the network can send, as in F3.
+- **S7** Disk check: a chunk whose remaining upload does not fit in the destination's free space gets `507 {"error":"diskFull"}`. The phone page stops that file and says the PC disk is full.
+- **S8** All new texts in English and Spanish (follows `odd/tasks/i18n-es.md`).
+- **S9** _Assumption, pending user decision:_ the optional "accept incoming?" modal is left out of this slice. Pairing already needs someone at the PC to read the PIN. To be confirmed with the user.
+
+## Tasks
+
+| ID  | Specs          | Route  | Status  | Commit |
+| --- | -------------- | ------ | ------- | ------ |
+| T1  | S2, S3, S4, S7 | inline | pending |        |
+| T2  | S5, S6         | inline | pending |        |
+| T3  | S2, S6, S8     | inline | pending |        |
+| T4  | S2, S7, S8     | inline | pending |        |
+
+T1 = server access control and disk check. T2 = desktop persistence and commands. T3 = desktop UI (PIN on Receive, Require PIN and devices in Settings). T4 = phone page PIN screen.
+
+## Log
+
+- **L1** (2026-12-13) User: "Está bien, Agrega IDIOMA español. Sigue con la fase 4."
+- **L2** Risk: item 2 (security: auth, tokens, guards) and item 1 (new persisted `devices.json`, plus a `requirePin` field added to settings with a default). Gets an independent verifier. Route: inline.
+- **L3** Known limit: traffic is plain HTTP on the LAN, so someone sniffing the same Wi-Fi could copy a token. HTTPS with a self-signed certificate is a later decision. Tokens are stored in plain text in the user's app data folder.

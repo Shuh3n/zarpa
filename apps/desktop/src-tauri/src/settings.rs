@@ -15,6 +15,14 @@ pub struct Settings {
     pub dest: PathBuf,
     /// Port the phone page and the upload API listen on.
     pub port: u16,
+    /// Only devices paired with the PIN may upload. Settings saved before pairing existed
+    /// get the safe choice.
+    #[serde(default = "require_pin_default")]
+    pub require_pin: bool,
+}
+
+fn require_pin_default() -> bool {
+    true
 }
 
 impl Settings {
@@ -48,6 +56,7 @@ mod tests {
         Settings {
             dest: dir.join("Zarpa"),
             port: 8000,
+            require_pin: true,
         }
     }
 
@@ -68,9 +77,22 @@ mod tests {
         let saved = Settings {
             dest: dir.path().join("Elsewhere"),
             port: 9123,
+            require_pin: false,
         };
         save(&file, &saved).unwrap();
         assert_eq!(load(&file, sample(dir.path())), saved);
+    }
+
+    #[test]
+    fn settings_saved_before_pins_existed_require_a_pin() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("settings.json");
+        let dest = dir.path().join("Old");
+        let json = serde_json::json!({ "dest": dest, "port": 8123 });
+        std::fs::write(&file, json.to_string()).unwrap();
+        let loaded = load(&file, sample(dir.path()));
+        assert_eq!(loaded.port, 8123);
+        assert!(loaded.require_pin);
     }
 
     #[test]
