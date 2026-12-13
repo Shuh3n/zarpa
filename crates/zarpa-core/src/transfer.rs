@@ -64,6 +64,62 @@ pub fn check_chunk(
     }
 }
 
+/// The path an upload named `raw` by the client is saved to: sanitized, each name shortened
+/// so Windows accepts it, and never shaped like one of our own `.part` files.
+pub fn upload_path(raw: &str) -> SafeRelPath {
+    let parsed = SafeRelPath::parse(raw);
+    let shortened: Vec<String> = parsed.components().iter().map(|c| shorten(c)).collect();
+    let path = SafeRelPath::parse(&shortened.join("/"));
+    let name = path.file_name();
+    if looks_like_part(name) {
+        path.with_file_name(&format!("{name}_"))
+    } else {
+        path
+    }
+}
+
+/// Longest name kept from a client, in UTF-16 units (what Windows counts; it allows 255).
+/// Leaves room for ` (n)` and our `.<size>.part` suffix.
+const MAX_NAME_UNITS: usize = 200;
+/// Extensions longer than this are not treated as extensions when shortening.
+const MAX_EXT_UNITS: usize = 20;
+
+fn utf16_len(s: &str) -> usize {
+    s.encode_utf16().count()
+}
+
+/// Cuts a name to [`MAX_NAME_UNITS`], keeping a short extension.
+fn shorten(name: &str) -> String {
+    if utf16_len(name) <= MAX_NAME_UNITS {
+        return name.to_string();
+    }
+    let (stem, ext) = match name.rfind('.') {
+        Some(dot) if dot > 0 && utf16_len(&name[dot..]) <= MAX_EXT_UNITS => name.split_at(dot),
+        _ => (name, ""),
+    };
+    let mut budget = MAX_NAME_UNITS - utf16_len(ext);
+    let mut out: String = stem
+        .chars()
+        .take_while(|c| {
+            let units = c.len_utf16();
+            let fits = units <= budget;
+            if fits {
+                budget -= units;
+            }
+            fits
+        })
+        .collect();
+    out.push_str(ext);
+    out
+}
+
+/// `name.<digits>.part`: the shape of our partial files.
+fn looks_like_part(name: &str) -> bool {
+    name.strip_suffix(".part")
+        .and_then(|rest| rest.rsplit_once('.'))
+        .is_some_and(|(_, digits)| !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()))
+}
+
 /// Where the partial data of `path` lives: `<name>.<size>.part`, next to the final file.
 /// Same naming as the original `drop.py`, so its partial uploads still resume.
 pub fn part_path(path: &SafeRelPath, size: u64) -> SafeRelPath {
@@ -228,6 +284,39 @@ mod tests {
             check_chunk(p, 0, 16 * MB + 1, 100 * MB),
             Err(ChunkRejection::TooLarge)
         );
+    }
+
+    #[test]
+    fn upload_path_sanitizes_like_parse() {
+        assert_eq!(upload_path("../Trip/a.mov").to_string(), "Trip/a.mov");
+    }
+
+    #[test]
+    fn upload_path_shortens_long_names_keeping_extension() {
+        let long = format!("{}.mov", "a".repeat(300));
+        let name = upload_path(&format!("{}/{long}", "d".repeat(300))).to_string();
+        let (dir, file) = name.split_once('/').unwrap();
+        assert_eq!(dir.encode_utf16().count(), 200);
+        assert_eq!(file.encode_utf16().count(), 200);
+        assert!(file.ends_with(".mov"));
+    }
+
+    #[test]
+    fn upload_path_counts_utf16_units() {
+        let name = upload_path(&"😀".repeat(150)).to_string();
+        assert!(name.encode_utf16().count() <= 200);
+        assert_eq!(name.chars().count(), 100);
+    }
+
+    #[test]
+    fn upload_path_never_looks_like_a_part_file() {
+        assert_eq!(upload_path("x.3.part").to_string(), "x.3.part_");
+        assert_eq!(
+            upload_path("a/clip.mov.1234.part").to_string(),
+            "a/clip.mov.1234.part_"
+        );
+        assert_eq!(upload_path("notes.part").to_string(), "notes.part");
+        assert_eq!(upload_path("x.3a.part").to_string(), "x.3a.part");
     }
 
     #[test]

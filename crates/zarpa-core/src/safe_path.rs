@@ -9,9 +9,37 @@ const FALLBACK_NAME: &str = "file";
 const FORBIDDEN: [char; 7] = ['<', '>', ':', '"', '|', '?', '*'];
 
 /// Device names Windows reserves, with or without an extension (`NUL.txt` is reserved too).
-const RESERVED: [&str; 22] = [
-    "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8",
-    "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+const RESERVED: [&str; 30] = [
+    "CON",
+    "PRN",
+    "AUX",
+    "NUL",
+    "CONIN$",
+    "CONOUT$",
+    "COM1",
+    "COM2",
+    "COM3",
+    "COM4",
+    "COM5",
+    "COM6",
+    "COM7",
+    "COM8",
+    "COM9",
+    "COM\u{b9}",
+    "COM\u{b2}",
+    "COM\u{b3}",
+    "LPT1",
+    "LPT2",
+    "LPT3",
+    "LPT4",
+    "LPT5",
+    "LPT6",
+    "LPT7",
+    "LPT8",
+    "LPT9",
+    "LPT\u{b9}",
+    "LPT\u{b2}",
+    "LPT\u{b3}",
 ];
 
 /// Cleans one path component. `None` when nothing usable is left (empty, `.` or `..`).
@@ -26,7 +54,7 @@ fn sanitize_component(raw: &str) -> Option<String> {
     if trimmed.is_empty() {
         return None;
     }
-    let stem = trimmed.split('.').next().unwrap_or(trimmed);
+    let stem = trimmed.split('.').next().unwrap_or(trimmed).trim_end();
     if RESERVED.iter().any(|r| r.eq_ignore_ascii_case(stem)) {
         Some(format!("_{trimmed}"))
     } else {
@@ -137,6 +165,15 @@ mod tests {
         assert_eq!(parse("LPT9"), "_LPT9");
         assert_eq!(parse("console.txt"), "console.txt");
         assert_eq!(parse("COM10"), "COM10");
+    }
+
+    #[test]
+    fn prefixes_console_and_superscript_device_names() {
+        assert_eq!(parse("CONIN$"), "_CONIN$");
+        assert_eq!(parse("conout$.txt"), "_conout$.txt");
+        assert_eq!(parse("COM¹"), "_COM¹");
+        assert_eq!(parse("LPT³.log"), "_LPT³.log");
+        assert_eq!(parse("CON .txt"), "_CON .txt");
     }
 
     #[test]

@@ -322,7 +322,7 @@
               method: "PUT",
               body: f.slice(state.offset, end),
             });
-            if (r.status === 413)
+            if (r.status === 400 || r.status === 413)
               throw Object.assign(new Error("rejected by the PC"), { fatal: true });
             if (!r.ok && r.status !== 409) throw new Error("HTTP " + r.status);
             state = await r.json();

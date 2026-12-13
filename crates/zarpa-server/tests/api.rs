@@ -226,6 +226,49 @@ async fn concurrent_uploads_of_the_same_chunk_write_it_once() {
 }
 
 #[tokio::test]
+async fn same_name_different_sizes_at_once_keeps_both_files() {
+    for _ in 0..50 {
+        let (dir, app) = app();
+        let (a, b) = tokio::join!(
+            put_chunk(&app, "r.bin", 3, 0, b"AAA"),
+            put_chunk(&app, "r.bin", 4, 0, b"BBBB"),
+        );
+        assert_eq!((a.0, b.0), (StatusCode::OK, StatusCode::OK));
+        let mut contents: Vec<Vec<u8>> = fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| fs::read(e.unwrap().path()).unwrap())
+            .collect();
+        contents.sort();
+        assert_eq!(contents, [b"AAA".to_vec(), b"BBBB".to_vec()]);
+    }
+}
+
+#[tokio::test]
+async fn part_shaped_name_is_not_confused_with_an_upload_in_progress() {
+    let (dir, app) = app();
+    put_chunk(&app, "x", 3, 0, b"ab").await;
+    assert_eq!(
+        status(&app, "x.3.part", 2).await,
+        (StatusCode::OK, json!({"offset": 0, "complete": false}))
+    );
+    put_chunk(&app, "x.3.part", 2, 0, b"zz").await;
+    assert_eq!(read(dir.path(), "x.3.part"), b"ab");
+    assert_eq!(read(dir.path(), "x.3.part_"), b"zz");
+}
+
+#[tokio::test]
+async fn very_long_name_is_saved_shortened() {
+    let (dir, app) = app();
+    let name = format!("{}.txt", "n".repeat(300));
+    let (code, _) = put_chunk(&app, &name, 2, 0, b"ok").await;
+    assert_eq!(code, StatusCode::OK);
+    let saved = fs::read_dir(dir.path()).unwrap().next().unwrap().unwrap();
+    let saved = saved.file_name().into_string().unwrap();
+    assert_eq!(saved.len(), 200);
+    assert!(saved.ends_with(".txt"));
+}
+
+#[tokio::test]
 async fn phone_page_is_served() {
     let (_dir, app) = app();
     let res = app

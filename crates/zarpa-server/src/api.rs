@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::body::Body;
 use axum::extract::{Query, State};
@@ -58,9 +59,12 @@ impl From<Progress> for ProgressBody {
 }
 
 async fn status(State(store): State<AppState>, Query(q): Query<FileQuery>) -> Json<ProgressBody> {
-    let path = SafeRelPath::parse(&q.name);
+    let path = transfer::upload_path(&q.name);
     Json(store.progress(&path, q.size).await.into())
 }
+
+/// How long a chunk upload may stay silent before the server stops waiting for it.
+const IDLE_TIMEOUT: Duration = Duration::from_secs(60);
 
 async fn chunk(
     State(store): State<AppState>,
@@ -71,9 +75,16 @@ async fn chunk(
     let Some(len) = content_length(&headers) else {
         return error(StatusCode::LENGTH_REQUIRED, "Content-Length is required");
     };
-    let path = SafeRelPath::parse(&q.name);
-    let lock = store.lock(&path, q.size);
-    let _guard = lock.lock().await;
+    // The work runs in its own task so a client that disconnects cannot cancel it half way:
+    // the bytes that arrived are written, the lock is released, and the client resumes.
+    tokio::spawn(receive_chunk(store, q, len, body))
+        .await
+        .unwrap_or_else(|err| error(StatusCode::INTERNAL_SERVER_ERROR, &err.to_string()))
+}
+
+async fn receive_chunk(store: AppState, q: ChunkQuery, len: u64, body: Body) -> Response {
+    let path = transfer::upload_path(&q.name);
+    let _lock = store.lock(&path, q.size).await;
 
     let progress = store.progress(&path, q.size).await;
     match transfer::check_chunk(progress, q.offset, len, q.size) {
@@ -100,7 +111,6 @@ async fn chunk(
                 if let Err(err) = store.finalize(&path, q.size).await {
                     return error(StatusCode::INTERNAL_SERVER_ERROR, &err.to_string());
                 }
-                store.forget(&path, q.size);
             }
             Json(ProgressBody { offset, complete }).into_response()
         }
@@ -129,9 +139,8 @@ async fn write_chunk(
     let mut file = store.open_part(path, size, offset).await?;
     let mut written = 0u64;
     let mut stream = body.into_data_stream();
-    while let Some(frame) = stream.next().await {
-        // A broken frame means the client went away: keep what arrived, the client resumes.
-        let Ok(bytes) = frame else { break };
+    // A broken frame or a silent client means it went away: keep what arrived, it resumes.
+    while let Ok(Some(Ok(bytes))) = tokio::time::timeout(IDLE_TIMEOUT, stream.next()).await {
         if written + bytes.len() as u64 > len {
             file.set_len(offset).await?;
             return Ok(WriteOutcome::LongerThanDeclared);
@@ -152,11 +161,16 @@ fn content_length(headers: &HeaderMap) -> Option<u64> {
         .ok()
 }
 
+/// Reads and discards a rejected body, up to one chunk's worth.
 async fn drain(body: Body) {
-    let mut stream = body
-        .into_data_stream()
-        .take(transfer::MAX_CHUNK_BYTES as usize);
-    while stream.next().await.is_some() {}
+    let mut stream = body.into_data_stream();
+    let mut read = 0u64;
+    while let Ok(Some(Ok(bytes))) = tokio::time::timeout(IDLE_TIMEOUT, stream.next()).await {
+        read += bytes.len() as u64;
+        if read > transfer::MAX_CHUNK_BYTES {
+            break;
+        }
+    }
 }
 
 fn error(code: StatusCode, message: &str) -> Response {

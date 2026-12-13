@@ -7,15 +7,41 @@ use std::sync::{Arc, Mutex};
 
 use tokio::fs::{self, File, OpenOptions};
 use tokio::io::AsyncSeekExt;
+use tokio::sync::OwnedMutexGuard;
 use zarpa_core::safe_path::SafeRelPath;
 use zarpa_core::transfer::{self, Progress};
 
 type UploadKey = (SafeRelPath, u64);
+type KeyLock = Arc<tokio::sync::Mutex<()>>;
 
 pub struct FsStore {
     root: PathBuf,
     /// One lock per upload, so two requests for the same file never interleave bytes.
-    locks: Mutex<HashMap<UploadKey, Arc<tokio::sync::Mutex<()>>>>,
+    locks: Mutex<HashMap<UploadKey, KeyLock>>,
+    /// Picking a free final name and renaming must happen as one step for all uploads,
+    /// or two files with the same name could both pick it.
+    finalize: tokio::sync::Mutex<()>,
+}
+
+/// Holds the lock of one upload. Dropping it releases the lock and, when nobody else is
+/// waiting, removes it from the map so the map does not grow forever.
+pub struct UploadLock {
+    store: Arc<FsStore>,
+    key: UploadKey,
+    guard: Option<OwnedMutexGuard<()>>,
+}
+
+impl Drop for UploadLock {
+    fn drop(&mut self) {
+        let mut locks = self.store.locks();
+        if let Some(lock) = locks.get(&self.key) {
+            // References: the map, plus this guard. More means someone is waiting.
+            if Arc::strong_count(lock) == 2 {
+                locks.remove(&self.key);
+            }
+        }
+        drop(self.guard.take());
+    }
 }
 
 impl FsStore {
@@ -23,6 +49,7 @@ impl FsStore {
         Self {
             root,
             locks: Mutex::default(),
+            finalize: tokio::sync::Mutex::default(),
         }
     }
 
@@ -30,21 +57,21 @@ impl FsStore {
         self.root.join(path.to_path_buf())
     }
 
-    pub fn lock(&self, path: &SafeRelPath, size: u64) -> Arc<tokio::sync::Mutex<()>> {
-        let mut locks = self
-            .locks
+    fn locks(&self) -> std::sync::MutexGuard<'_, HashMap<UploadKey, KeyLock>> {
+        self.locks
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        locks.entry((path.clone(), size)).or_default().clone()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    /// Drops the lock of a finished upload. Callers must hold it.
-    pub fn forget(&self, path: &SafeRelPath, size: u64) {
-        let mut locks = self
-            .locks
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        locks.remove(&(path.clone(), size));
+    pub async fn lock(self: &Arc<Self>, path: &SafeRelPath, size: u64) -> UploadLock {
+        let key = (path.clone(), size);
+        let lock = self.locks().entry(key.clone()).or_default().clone();
+        let guard = lock.lock_owned().await;
+        UploadLock {
+            store: Arc::clone(self),
+            key,
+            guard: Some(guard),
+        }
     }
 
     pub async fn progress(&self, path: &SafeRelPath, size: u64) -> Progress {
@@ -72,13 +99,18 @@ impl FsStore {
 
     /// Moves the finished `.part` to its final name, never overwriting another file.
     pub async fn finalize(&self, path: &SafeRelPath, size: u64) -> io::Result<SafeRelPath> {
-        let target = transfer::free_path(path, |candidate| self.abs(candidate).exists());
-        fs::rename(
-            self.abs(&transfer::part_path(path, size)),
-            self.abs(&target),
-        )
-        .await?;
-        Ok(target)
+        let _one_at_a_time = self.finalize.lock().await;
+        let root = self.root.clone();
+        let part = self.abs(&transfer::part_path(path, size));
+        let path = path.clone();
+        tokio::task::spawn_blocking(move || {
+            let abs = |p: &SafeRelPath| root.join(p.to_path_buf());
+            let target = transfer::free_path(&path, |candidate| abs(candidate).exists());
+            std::fs::rename(part, abs(&target))?;
+            Ok(target)
+        })
+        .await
+        .map_err(io::Error::other)?
     }
 }
 
