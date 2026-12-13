@@ -14,7 +14,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 use tokio::sync::broadcast::error::RecvError;
-use zarpa_server::{Access, Device, Events, TransferEvent};
+use zarpa_server::{Access, ApprovalEvent, Device, Events, IncomingRequest, TransferEvent};
 
 use error::AppError;
 use history::{Entry, History};
@@ -29,6 +29,8 @@ const TRANSFER_EVENT: &str = "transfer";
 const HISTORY_EVENT: &str = "history-changed";
 /// Tauri event sent after a pairing, a revocation or a new PIN.
 const ACCESS_EVENT: &str = "access-changed";
+/// Tauri event with every [`ApprovalEvent`].
+const APPROVAL_EVENT: &str = "incoming-request";
 
 struct AppState {
     settings_file: PathBuf,
@@ -91,7 +93,7 @@ async fn save_settings(state: State<'_, AppState>, next: Settings) -> Result<Set
     next.validate()?;
     let mut running = state.running.lock().await;
     let previous = state.settings().clone();
-    state.access.set_require_pin(next.require_pin);
+    apply_access(&state.access, &next);
     if previous.dest == next.dest && previous.port == next.port && running.is_some() {
         *state.settings() = next.clone();
         store_settings(&state, &next);
@@ -116,7 +118,7 @@ async fn save_settings(state: State<'_, AppState>, next: Settings) -> Result<Set
             Ok(next)
         }
         Err(err) => {
-            state.access.set_require_pin(previous.require_pin);
+            apply_access(&state.access, &previous);
             match server::start(
                 previous.dest,
                 previous.port,
@@ -131,6 +133,49 @@ async fn save_settings(state: State<'_, AppState>, next: Settings) -> Result<Set
             Err(err)
         }
     }
+}
+
+/// Settings that apply at once, without restarting the server.
+fn apply_access(access: &Access, settings: &Settings) {
+    access.set_require_pin(settings.require_pin);
+    access
+        .approvals()
+        .set_enabled(settings.ask_before_receiving);
+}
+
+#[tauri::command]
+fn pending_requests(state: State<'_, AppState>) -> Vec<IncomingRequest> {
+    state.access.approvals().pending()
+}
+
+#[tauri::command]
+fn answer_request(state: State<'_, AppState>, id: String, accept: bool) -> bool {
+    state.access.approvals().answer(&id, accept)
+}
+
+/// Sends approval questions to the window and brings it forward so the user sees them.
+fn forward_approvals(app: AppHandle, access: &Access) {
+    let mut events = access.approvals().subscribe();
+    tauri::async_runtime::spawn(async move {
+        loop {
+            match events.recv().await {
+                Ok(event) => {
+                    if matches!(event, ApprovalEvent::Requested { .. })
+                        && let Some(window) = app.get_webview_window("main")
+                    {
+                        let _ = window.unminimize();
+                        let _ = window.set_focus();
+                    }
+                    let _ = app.emit(APPROVAL_EVENT, &event);
+                }
+                // The window reloads pending questions on its own; keep going.
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                    let _ = app.emit(APPROVAL_EVENT, ());
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+            }
+        }
+    });
 }
 
 /// The app already runs with `settings`, so a failed write is only logged.
@@ -268,6 +313,7 @@ pub fn run() {
                 dest: paths.download_dir()?.join("Zarpa"),
                 port: DEFAULT_PORT,
                 require_pin: true,
+                ask_before_receiving: false,
             };
             let settings = settings::load(&settings_file, defaults);
             let data_dir = paths.app_data_dir()?;
@@ -275,7 +321,7 @@ pub fn run() {
             let devices_file = data_dir.join("devices.json");
             let devices: Vec<Device> = json_file::read(&devices_file).unwrap_or_default();
             let access = Access::with_devices(devices);
-            access.set_require_pin(settings.require_pin);
+            apply_access(&access, &settings);
 
             let events = Events::new();
             let started = tauri::async_runtime::block_on(server::start(
@@ -300,6 +346,7 @@ pub fn run() {
             });
             forward_events(app.handle().clone(), &events);
             watch_access(app.handle().clone(), &access, devices_file);
+            forward_approvals(app.handle().clone(), &access);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -311,7 +358,9 @@ pub fn run() {
             qr_svg,
             access_info,
             renew_pin,
-            revoke_device
+            revoke_device,
+            pending_requests,
+            answer_request
         ])
         .run(tauri::generate_context!())
         .expect("error while running Zarpa");

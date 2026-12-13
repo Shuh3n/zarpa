@@ -19,6 +19,9 @@ pub struct Settings {
     /// get the safe choice.
     #[serde(default = "require_pin_default")]
     pub require_pin: bool,
+    /// Each device needs the user's OK before it may send. Off unless chosen.
+    #[serde(default)]
+    pub ask_before_receiving: bool,
 }
 
 fn require_pin_default() -> bool {
@@ -57,6 +60,7 @@ mod tests {
             dest: dir.join("Zarpa"),
             port: 8000,
             require_pin: true,
+            ask_before_receiving: false,
         }
     }
 
@@ -78,6 +82,7 @@ mod tests {
             dest: dir.path().join("Elsewhere"),
             port: 9123,
             require_pin: false,
+            ask_before_receiving: true,
         };
         save(&file, &saved).unwrap();
         assert_eq!(load(&file, sample(dir.path())), saved);
@@ -93,6 +98,7 @@ mod tests {
         let loaded = load(&file, sample(dir.path()));
         assert_eq!(loaded.port, 8123);
         assert!(loaded.require_pin);
+        assert!(!loaded.ask_before_receiving);
     }
 
     #[test]
