@@ -157,7 +157,7 @@ async fn large_send_resumes_after_the_cable_is_pulled() {
         pulled.lock().unwrap().is_some(),
         "the cable was pulled mid-transfer"
     );
-    let log = log.lock().unwrap();
+    let log = log.lock().unwrap().clone();
     assert!(
         log.windows(2).all(|w| w[0] <= w[1]),
         "progress never goes back"
