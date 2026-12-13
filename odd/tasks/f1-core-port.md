@@ -16,14 +16,17 @@ Branch: `feat/f1-core-port` · Delivery: ask-on-risk · Runner: `cargo test --wo
 
 ## Tasks
 
-| ID | Specs | Route | Status | Commit |
-|---|---|---|---|---|
-| T1 | S1, S2, S3, S4, S5 (pure logic) | inline | pending | |
-| T2 | S2–S6 (axum adapter) | inline | pending | |
-| T3 | S7 | inline | pending | |
-| T4 | S8 | inline | pending | |
+| ID  | Specs                           | Route  | Status | Commit        |
+| --- | ------------------------------- | ------ | ------ | ------------- |
+| T1  | S1, S2, S3, S4, S5 (pure logic) | inline | done   | e9f368f       |
+| T2  | S2–S6 (axum adapter)            | inline | done   | 80718f7       |
+| T3  | S7                              | inline | done   | 70c6d98       |
+| T4  | S8                              | inline | done   | (this commit) |
 
 ## Log
 
 - **L1** (2026-12-13) User: "Avanza con la fase 1". Roadmap F1: "`core` + `server`: chunked upload, resume, `.part` rename, `SafePath` (port of `safe_name`)" — done when "Rust tests cover resume, traversal (`../`, `C:\`, `:` and reserved names), finished-file skip; iPhone upload works".
 - **L2** Route: all inline (one writer, units depend on each other). Engram mirror pending: project name is ambiguous (`files-sender` vs `zarpa`).
+- **L3** RED observed for T1 (26 failing stubs) and T2 (14 failing). GREEN: 26 core + 15 server + 1 desktop tests. Windows needs write mode (not append) for `set_len` rollback.
+- **L4** End-to-end: 12 MB file uploaded in two chunks to the running app on port 8000, saved to `Downloads\Zarpa`, byte-identical. Phone page renders. Not yet tested from a real iPhone (needs the user).
+- **L5** Known limit: if a different file already took the name, a re-sent copy is uploaded again as `name (2).ext` (status only checks the original name).
