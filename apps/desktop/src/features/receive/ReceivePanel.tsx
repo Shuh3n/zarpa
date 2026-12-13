@@ -1,6 +1,8 @@
 import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import logo from "../../logo-mark.svg";
+import { Button, Card } from "../../ui";
+import { transition } from "../../ui/motion";
 import type { Address, ServerInfo } from "./serverInfo";
 import "./ReceivePanel.css";
 
@@ -8,8 +10,6 @@ const KIND_LABEL: Record<Address["kind"], string> = {
   iphoneUsb: "iPhone · USB cable",
   network: "Wi-Fi / network",
 };
-
-const EASE_OUT = [0.22, 1, 0.36, 1] as const;
 
 interface ReceivePanelProps {
   info: ServerInfo | null;
@@ -61,9 +61,9 @@ export function ReceivePanel({ info, onCopy, onOpenFolder }: ReceivePanelProps) 
         <footer className="receive__footer">
           <span className="receive__muted">Saving to</span>
           <code className="receive__path">{info.dest}</code>
-          <button type="button" className="btn btn--ghost" onClick={onOpenFolder}>
+          <Button variant="ghost" onClick={onOpenFolder}>
             Open folder
-          </button>
+          </Button>
         </footer>
       )}
     </main>
@@ -92,27 +92,31 @@ function AddressCard({
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: -8 }}
-      transition={{ duration: 0.22, ease: EASE_OUT }}
+      transition={transition.base}
     >
-      <div>
-        <span className={`address__kind address__kind--${address.kind}`}>
-          {KIND_LABEL[address.kind]}
-        </span>
-        <code className="address__url">{address.url}</code>
-      </div>
-      <button type="button" className="btn btn--primary" onClick={copy}>
-        <AnimatePresence mode="wait" initial={false}>
-          <motion.span
-            key={copied ? "copied" : "copy"}
-            initial={{ opacity: 0, y: 4 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -4 }}
-            transition={{ duration: 0.15, ease: EASE_OUT }}
-          >
-            {copied ? "Copied" : "Copy"}
-          </motion.span>
-        </AnimatePresence>
-      </button>
+      <Card
+        title={<code className="address__url">{address.url}</code>}
+        subtitle={
+          <span className={`address__kind address__kind--${address.kind}`}>
+            {KIND_LABEL[address.kind]}
+          </span>
+        }
+        actions={
+          <Button onClick={copy} aria-label={`Copy ${address.url}`}>
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.span
+                key={copied ? "copied" : "copy"}
+                initial={{ opacity: 0, y: 4 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={transition.fast}
+              >
+                {copied ? "Copied" : "Copy"}
+              </motion.span>
+            </AnimatePresence>
+          </Button>
+        }
+      />
     </motion.li>
   );
 }

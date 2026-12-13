@@ -25,9 +25,12 @@ export function useServerInfo(): ServerInfo | null {
   useEffect(() => {
     let active = true;
     const load = () =>
-      invoke<ServerInfo>("server_info").then((next) => {
-        if (active) setInfo(next);
-      });
+      invoke<ServerInfo>("server_info")
+        .then((next) => {
+          if (active) setInfo(next);
+        })
+        // Keep the last known state; the next poll tries again.
+        .catch((err: unknown) => console.warn("server_info failed", err));
     load();
     const timer = setInterval(load, POLL_MS);
     return () => {

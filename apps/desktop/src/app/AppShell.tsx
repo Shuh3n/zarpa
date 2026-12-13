@@ -1,0 +1,52 @@
+import { motion } from "motion/react";
+import type { ReactNode } from "react";
+import { transition } from "../ui/motion";
+import "./AppShell.css";
+
+export interface NavItem<K extends string> {
+  key: K;
+  label: string;
+}
+
+interface AppShellProps<K extends string> {
+  items: NavItem<K>[];
+  active: K;
+  onNavigate: (key: K) => void;
+  children: ReactNode;
+}
+
+/** Top navigation with an animated active indicator, plus the current screen. */
+export function AppShell<K extends string>({
+  items,
+  active,
+  onNavigate,
+  children,
+}: AppShellProps<K>) {
+  return (
+    <div className="shell">
+      {items.length > 1 && (
+        <nav className="shell__nav" aria-label="Screens">
+          {items.map((item) => (
+            <button
+              key={item.key}
+              type="button"
+              className="shell__tab"
+              aria-current={item.key === active ? "page" : undefined}
+              onClick={() => onNavigate(item.key)}
+            >
+              {item.label}
+              {item.key === active && (
+                <motion.span
+                  className="shell__indicator"
+                  layoutId="shell-indicator"
+                  transition={transition.base}
+                />
+              )}
+            </button>
+          ))}
+        </nav>
+      )}
+      <div className="shell__content">{children}</div>
+    </div>
+  );
+}
