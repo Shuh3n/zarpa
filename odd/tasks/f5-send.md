@@ -25,13 +25,13 @@ Branch: `feat/f5-send` (on top of `feat/f4-security`) · Delivery: ask-on-risk, 
 
 ## Tasks
 
-| ID  | Specs          | Route                | Status  | Commit |
-| --- | -------------- | -------------------- | ------- | ------ |
-| T1  | S2, S3         | delegated (writer A) | pending |        |
-| T2  | S5             | delegated (writer B) | pending |        |
-| T3  | S4             | delegated (writer C) | pending |        |
-| T4  | S2, S4, S5, S6 | inline               | pending |        |
-| T5  | S7             | inline + verifier    | pending |        |
+| ID  | Specs          | Route                | Status  | Commit           |
+| --- | -------------- | -------------------- | ------- | ---------------- |
+| T1  | S2, S3         | delegated (writer A) | pending |                  |
+| T2  | S5             | delegated (writer B) | pending |                  |
+| T3  | S4             | delegated (writer C) | pending |                  |
+| T4  | S2, S4, S5, S6 | inline               | done    | fc6d576, 9d919f9 |
+| T5  | S7             | inline + verifier    | done    | 35a4cd8, 458048d |
 
 T1 = server outbox and phone downloads. T2 = `zarpa-client` sender crate. T3 = `zarpa-discovery` crate. T4 = desktop commands, persistence and the Send screen. T5 = large-file resume test, verification and review.
 
@@ -55,3 +55,13 @@ T1 = server outbox and phone downloads. T2 = `zarpa-client` sender crate. T3 = `
   - All 5120 MiB arrived byte-identical in 45 s (113 MiB/s, debug build), and progress never went back.
   - At 200 MiB the cable was cut after 80 MiB and the send also finished.
   - Not checked on real hardware: a USB/Ethernet cable between two PCs, and an iPhone.
+- **L7** Independent verifier: no hard blockers. S2–S6 pass; S1 and S7 are covered by the simulated check in L6.
+  - One security finding, fixed in the commit after 458048d. Tokens were filed under the mDNS peer id, which any host can announce, so a spoofing host could receive a paired PC's token.
+  - Tokens are now keyed by the receiver's URL. A PC that changes address asks for its PIN again.
+  - The backend now refuses typed addresses that could change the URL authority or path (`@`, `/`, `?`, `#`, spaces).
+  - RED: compile failure on the new `is_valid`, and the old test asserted the unsafe behaviour. GREEN: 27 desktop tests pass.
+  - Follow-ups (non-blocking):
+    - a non-Zarpa host answering 200 retries until cancel;
+    - no backoff when a status reply does not advance;
+    - tokens are stored in plain text in `peers.json`;
+    - the discovery id is not length-checked.
