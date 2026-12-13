@@ -1,0 +1,42 @@
+# F5 — Send
+
+Objective: the PC offers files to phones (outbox with resumable downloads) and sends files to another Zarpa PC found by mDNS, resuming after a disconnect.
+Branch: `feat/f5-send` (on top of `feat/f4-security`) · Delivery: ask-on-risk, stacked PRs like F1-F4 · Runner: `cargo test --workspace`, `npm test` in `apps/desktop`.
+
+## Specs
+
+- **S1** Roadmap F5: "Outbox + `Range` downloads (PC → phone), mDNS + PC ↔ PC send". Done when: "Send 5 GB PC → PC over cable, resume after unplugging".
+- **S2** Outbox (server). The PC adds files to an outbox.
+  - `GET /api/outbox` lists `[{id, name, size}]`.
+  - `GET /api/outbox/{id}` streams the file with `Accept-Ranges: bytes` and `Content-Disposition: attachment`. It answers one `Range: bytes=a-b`, `a-` or `-n` with `206` and `Content-Range`, and an unsatisfiable range with `416`. An unknown id gets `404`.
+  - Both routes need a paired token, the same as uploads (401 otherwise). Ask-before-receiving does not apply to downloads.
+  - Only files the PC added are served, under random ids; a removed item stops being served at once.
+  - _Assumption:_ the outbox lives in memory and is empty after a restart.
+- **S3** Phone page: a "Downloads from the PC" section lists the outbox once paired and refreshes it every 5 s. Each item is a download link with its size. English and Spanish.
+- **S4** Discovery. Each PC announces `_zarpa._tcp.local.` with its port and TXT `id` (a stable random id) and `v=1`. Each PC browses for others and keeps a list of peers `{id, name, addresses, port}` without itself, removing peers that leave.
+- **S5** PC → PC send.
+  - On the Send screen the user picks a discovered PC (or types an address) and the files or a folder.
+  - The first time, the user types that PC's PIN. The sender pairs through `/api/pair` and remembers the token for that peer.
+  - Files go through the same chunk protocol (`/api/status`, `/api/chunk`) with per-file progress.
+  - If the connection drops, the sender keeps retrying and resumes from the receiver's offset until the transfer finishes or the user cancels.
+  - A 401 asks for the PIN again. A 403 (not accepted) or 507 (disk full) stops with a message.
+- **S6** All new texts are in English and Spanish.
+- **S7** The 5 GB check is simulated locally. Two receivers run on loopback; the receiver is stopped mid-transfer and started again, and the sender resumes. The file must arrive byte-identical. A real cable test needs the user's hardware.
+
+## Tasks
+
+| ID  | Specs          | Route                | Status  | Commit |
+| --- | -------------- | -------------------- | ------- | ------ |
+| T1  | S2, S3         | delegated (writer A) | pending |        |
+| T2  | S5             | delegated (writer B) | pending |        |
+| T3  | S4             | delegated (writer C) | pending |        |
+| T4  | S2, S4, S5, S6 | inline               | pending |        |
+| T5  | S7             | inline + verifier    | pending |        |
+
+T1 = server outbox and phone downloads. T2 = `zarpa-client` sender crate. T3 = `zarpa-discovery` crate. T4 = desktop commands, persistence and the Send screen. T5 = large-file resume test, verification and review.
+
+## Log
+
+- **L1** (2026-12-13) User: "Sigue con la fase 5"
+- **L2** Route: T1, T2 and T3 are independent units with disjoint files, each several minutes of work, so they get parallel writers (Writer trigger a). The parent owns git, the workspace manifests and Cargo.lock; dependencies were added up front.
+- **L3** Risk: item 2 (a new download route serving local files behind the token guard, and peer tokens stored on disk) and item 5 (new dependencies `reqwest`, `mdns-sd`). It gets an independent verifier and a review.
