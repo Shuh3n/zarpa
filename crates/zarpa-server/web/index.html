@@ -271,7 +271,7 @@
           files: "Choose files",
           folder: "Choose folder",
           drop: "or drag & drop files and folders here",
-          waiting: "waiting",
+          waiting: "waiting (the PC may ask first)",
           summary: "{n} files, {size}",
           progress: "{done}/{n} done, {ok} ok",
           failedCount: ", {n} failed",
@@ -288,6 +288,8 @@
           unpaired: "The PC no longer accepts this device. Pair it again.",
           diskFull: "The PC's disk is full.",
           offline: "Cannot reach the PC. Check the cable or the network.",
+          notAccepted: "The PC did not accept the files.",
+          notSent: "not sent",
         },
         es: {
           title: "Enviar a este PC",
@@ -295,7 +297,7 @@
           files: "Elegir archivos",
           folder: "Elegir carpeta",
           drop: "o arrastra aquí archivos y carpetas",
-          waiting: "en espera",
+          waiting: "en espera (el PC puede preguntar primero)",
           summary: "{n} archivos, {size}",
           progress: "{done}/{n} listos, {ok} bien",
           failedCount: ", {n} con error",
@@ -313,6 +315,8 @@
           unpaired: "El PC ya no acepta este dispositivo. Vincúlalo de nuevo.",
           diskFull: "El disco del PC está lleno.",
           offline: "No se puede llegar al PC. Revisa el cable o la red.",
+          notAccepted: "El PC no aceptó los archivos.",
+          notSent: "no enviado",
         },
       };
       // `?lang=es` or `?lang=en` overrides the browser language.
@@ -453,20 +457,37 @@
           $("#list").appendChild(row);
           f._row = row;
         }
+        refused = false;
         for (const f of files) {
+          if (refused) {
+            f._row.classList.add("err");
+            setRow(f._row, 0, T("notSent"));
+            failed++;
+            continue;
+          }
           (await sendWithRetry(f, f._row)) ? ok++ : failed++;
           done++;
-          $("#total").textContent =
-            T("progress", { done, n: files.length, ok }) +
-            (failed ? T("failedCount", { n: failed }) : "");
+          if (!refused)
+            $("#total").textContent =
+              T("progress", { done, n: files.length, ok }) +
+              (failed ? T("failedCount", { n: failed }) : "");
         }
       }
 
       async function getStatus(q) {
         const r = await fetch("/api/status?" + q, { cache: "no-store" });
         if (r.status === 401) throw unpaired();
+        if (r.status === 403) throw notAccepted();
         if (!r.ok) throw new Error("HTTP " + r.status);
         return r.json();
+      }
+
+      /** The PC said no: this file and the rest of the batch stop. */
+      let refused = false;
+      function notAccepted() {
+        refused = true;
+        $("#total").textContent = T("notAccepted");
+        return Object.assign(new Error(T("notAccepted")), { fatal: true });
       }
 
       /** Stops the upload and sends the user back to the PIN form. */
@@ -505,6 +526,7 @@
               body: f.slice(state.offset, end),
             });
             if (r.status === 401) throw unpaired();
+            if (r.status === 403) throw notAccepted();
             if (r.status === 507) throw Object.assign(new Error(T("diskFull")), { fatal: true });
             if (r.status === 400 || r.status === 413)
               throw Object.assign(new Error(T("rejected")), { fatal: true });
