@@ -352,6 +352,11 @@ async fn pair_peer(
     target: Target,
     pin: String,
 ) -> Result<(), SendFailure> {
+    if !target.is_valid() {
+        return Err(SendFailure::Rejected {
+            detail: "invalid address".into(),
+        });
+    }
     let token = zarpa_client::pair(&target.base_url(), pin.trim(), &state.pc_name)
         .await
         .map_err(|e| SendFailure::from(&e))?;
@@ -371,6 +376,11 @@ async fn send_to_peer(
     target: Target,
     paths: Vec<String>,
 ) -> Result<String, SendFailure> {
+    if !target.is_valid() {
+        return Err(SendFailure::Rejected {
+            detail: "invalid address".into(),
+        });
+    }
     let files = send::plan(&paths).map_err(|e| SendFailure::Network {
         detail: e.to_string(),
     })?;

@@ -33,12 +33,27 @@ impl Target {
         }
     }
 
-    /// What the stored token is filed under: the peer id when known, else the address.
+    /// A host name, an IPv4 address or an IPv6 address (bracketed or not) and a non-zero port.
+    /// Anything that could change the URL's authority or path, such as `@` or `/`, is refused.
+    pub fn is_valid(&self) -> bool {
+        let host = self.address.trim();
+        let host = host
+            .strip_prefix('[')
+            .and_then(|h| h.strip_suffix(']'))
+            .unwrap_or(host);
+        self.port != 0
+            && !host.is_empty()
+            && host.len() <= 253
+            && host
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':'))
+    }
+
+    /// What the stored token is filed under: the address it was issued by. The peer id is not
+    /// used because any host on the network can announce it; a PC that moves to a new address
+    /// is asked for its PIN again.
     fn key(&self) -> String {
-        match &self.peer_id {
-            Some(id) if !id.is_empty() => format!("peer:{id}"),
-            _ => format!("url:{}", self.base_url()),
-        }
+        format!("url:{}", self.base_url())
     }
 }
 
@@ -179,11 +194,36 @@ mod tests {
         let again = TokenStore::load(file);
         assert_eq!(again.get(&known).as_deref(), Some("t1"));
         assert_eq!(again.get(&typed).as_deref(), Some("t2"));
-        // A known peer keeps its token when its address changes.
+        // The peer id comes from the network, so it never unlocks a token for another address:
+        // a host that announces a paired PC's id must not receive that PC's token.
+        assert_eq!(again.get(&target("10.0.0.9", 8000, Some("abc"))), None);
+        assert_eq!(again.get(&target("10.0.0.2", 9000, Some("abc"))), None);
         assert_eq!(
-            again.get(&target("10.0.0.9", 8000, Some("abc"))).as_deref(),
+            again
+                .get(&target("10.0.0.2", 8000, Some("other")))
+                .as_deref(),
             Some("t1")
         );
+    }
+
+    #[test]
+    fn only_plain_hosts_are_valid_targets() {
+        for ok in ["192.168.1.5", "pc-sala", "fd00::1", "[fd00::1]", "pc.local"] {
+            assert!(target(ok, 8000, None).is_valid(), "{ok}");
+        }
+        for bad in [
+            "",
+            " ",
+            "evil@host",
+            "host/path",
+            "host?x",
+            "host#x",
+            "a b",
+            "h:80/x",
+        ] {
+            assert!(!target(bad, 8000, None).is_valid(), "{bad:?}");
+        }
+        assert!(!target("pc", 0, None).is_valid());
     }
 
     #[test]
