@@ -1,0 +1,296 @@
+//! Who may upload: devices paired with the PIN shown on the PC.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use axum::Json;
+use axum::extract::{Request, State};
+use axum::http::{HeaderMap, StatusCode, header};
+use axum::middleware::Next;
+use axum::response::{IntoResponse, Response};
+use serde::{Deserialize, Serialize};
+use tokio::sync::watch;
+
+/// Wrong PINs allowed before pairing pauses.
+const MAX_FAILURES: u32 = 5;
+/// How long pairing pauses after too many wrong PINs.
+const LOCKOUT: Duration = Duration::from_secs(30);
+/// Name of the session cookie the phone page uses.
+const COOKIE: &str = "zarpa_token";
+/// About 400 days, the longest browsers keep a cookie.
+const COOKIE_MAX_AGE_SECS: u64 = 400 * 24 * 60 * 60;
+const MAX_NAME_CHARS: usize = 40;
+
+/// A paired device. `token` is its secret; `id` names it in the UI without revealing it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Device {
+    pub id: String,
+    pub token: String,
+    pub name: String,
+    /// Unix time in milliseconds.
+    pub paired_at: u64,
+}
+
+struct AccessState {
+    require_pin: bool,
+    pin: String,
+    /// Paired devices by token.
+    devices: HashMap<String, Device>,
+    failures: u32,
+    locked_until: Option<Instant>,
+}
+
+/// Pairing state shared by the server and the app. Cheap to clone.
+#[derive(Clone)]
+pub struct Access {
+    state: Arc<Mutex<AccessState>>,
+    changed: Arc<watch::Sender<()>>,
+}
+
+pub(crate) enum PairError {
+    BadPin,
+    Locked { retry_after: Duration },
+}
+
+impl Access {
+    /// Anyone may upload (no PIN), as before pairing existed.
+    pub fn open() -> Self {
+        let access = Self::with_devices(Vec::new());
+        access.set_require_pin(false);
+        access
+    }
+
+    /// A PIN is required; `devices` stay paired.
+    pub fn with_devices(devices: Vec<Device>) -> Self {
+        let state = AccessState {
+            require_pin: true,
+            pin: new_pin(),
+            devices: devices.into_iter().map(|d| (d.token.clone(), d)).collect(),
+            failures: 0,
+            locked_until: None,
+        };
+        Self {
+            state: Arc::new(Mutex::new(state)),
+            changed: Arc::new(watch::channel(()).0),
+        }
+    }
+
+    fn state(&self) -> MutexGuard<'_, AccessState> {
+        self.state.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    fn notify(&self) {
+        self.changed.send_replace(());
+    }
+
+    /// Fires after every pairing, revocation or PIN change.
+    pub fn changes(&self) -> watch::Receiver<()> {
+        self.changed.subscribe()
+    }
+
+    pub fn require_pin(&self) -> bool {
+        self.state().require_pin
+    }
+
+    pub fn set_require_pin(&self, required: bool) {
+        self.state().require_pin = required;
+        self.notify();
+    }
+
+    /// The PIN to show on the PC.
+    pub fn pin(&self) -> String {
+        self.state().pin.clone()
+    }
+
+    /// Replaces the PIN, for example when someone may have seen it.
+    pub fn renew_pin(&self) -> String {
+        let pin = new_pin();
+        self.state().pin = pin.clone();
+        self.notify();
+        pin
+    }
+
+    /// Paired devices, oldest first.
+    pub fn devices(&self) -> Vec<Device> {
+        let mut devices: Vec<Device> = self.state().devices.values().cloned().collect();
+        devices.sort_by(|a, b| a.paired_at.cmp(&b.paired_at).then(a.id.cmp(&b.id)));
+        devices
+    }
+
+    /// Forgets the device with `id`; its token stops working at once.
+    pub fn revoke(&self, id: &str) -> bool {
+        let removed = {
+            let mut state = self.state();
+            let before = state.devices.len();
+            state.devices.retain(|_, d| d.id != id);
+            state.devices.len() != before
+        };
+        if removed {
+            self.notify();
+        }
+        removed
+    }
+
+    /// Whether a request carrying `token` may upload.
+    pub(crate) fn allows(&self, token: Option<&str>) -> bool {
+        let state = self.state();
+        !state.require_pin || token.is_some_and(|t| state.devices.contains_key(t))
+    }
+
+    pub(crate) fn pair(&self, pin: &str, name: &str, now: Instant) -> Result<Device, PairError> {
+        let device = {
+            let mut state = self.state();
+            if let Some(until) = state.locked_until.filter(|until| *until > now) {
+                return Err(PairError::Locked {
+                    retry_after: until - now,
+                });
+            }
+            if !same(pin.as_bytes(), state.pin.as_bytes()) {
+                state.failures += 1;
+                if state.failures >= MAX_FAILURES {
+                    state.failures = 0;
+                    state.locked_until = Some(now + LOCKOUT);
+                }
+                return Err(PairError::BadPin);
+            }
+            state.failures = 0;
+            state.locked_until = None;
+            // A PIN pairs one device; the next one needs the new PIN.
+            state.pin = new_pin();
+            let device = Device {
+                id: random_hex(8),
+                token: random_hex(32),
+                name: clean_name(name),
+                paired_at: now_ms(),
+            };
+            state.devices.insert(device.token.clone(), device.clone());
+            device
+        };
+        self.notify();
+        Ok(device)
+    }
+}
+
+/// Compares in constant time, so response timing does not reveal how much of a PIN is right.
+fn same(a: &[u8], b: &[u8]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
+fn random_bytes(n: usize) -> Vec<u8> {
+    let mut bytes = vec![0u8; n];
+    getrandom::fill(&mut bytes).expect("the OS random source is available");
+    bytes
+}
+
+fn random_hex(n: usize) -> String {
+    random_bytes(n).iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Six random digits. Rejection sampling keeps every PIN equally likely.
+fn new_pin() -> String {
+    const LIMIT: u32 = u32::MAX - u32::MAX % 1_000_000;
+    loop {
+        let n = u32::from_le_bytes(random_bytes(4).try_into().unwrap());
+        if n < LIMIT {
+            return format!("{:06}", n % 1_000_000);
+        }
+    }
+}
+
+fn clean_name(name: &str) -> String {
+    let name: String = name
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(MAX_NAME_CHARS)
+        .collect();
+    let name = name.trim();
+    if name.is_empty() {
+        "Device".into()
+    } else {
+        name.into()
+    }
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64)
+}
+
+/// The session token from `Authorization: Bearer` or the session cookie.
+fn token(headers: &HeaderMap) -> Option<&str> {
+    if let Some(bearer) = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "))
+    {
+        return Some(bearer.trim());
+    }
+    headers
+        .get_all(header::COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(';'))
+        .find_map(|pair| pair.trim().strip_prefix(COOKIE)?.strip_prefix('='))
+}
+
+fn json_error(code: StatusCode, error: &str) -> Response {
+    (code, Json(serde_json::json!({ "error": error }))).into_response()
+}
+
+/// Middleware for the upload APIs: 401 unless the request carries a paired token.
+pub(crate) async fn require_token(
+    State(access): State<Access>,
+    request: Request,
+    next: Next,
+) -> Response {
+    if access.allows(token(request.headers())) {
+        next.run(request).await
+    } else {
+        json_error(StatusCode::UNAUTHORIZED, "unpaired")
+    }
+}
+
+#[derive(Deserialize)]
+pub(crate) struct PairRequest {
+    pin: String,
+    #[serde(default)]
+    name: String,
+}
+
+/// `POST /api/pair`: trades the PIN for a session token (also set as a cookie).
+pub(crate) async fn pair(State(access): State<Access>, Json(req): Json<PairRequest>) -> Response {
+    match access.pair(req.pin.trim(), &req.name, Instant::now()) {
+        Ok(device) => {
+            let cookie = format!(
+                "{COOKIE}={}; HttpOnly; SameSite=Strict; Path=/; Max-Age={COOKIE_MAX_AGE_SECS}",
+                device.token
+            );
+            (
+                [(header::SET_COOKIE, cookie)],
+                Json(serde_json::json!({ "token": device.token })),
+            )
+                .into_response()
+        }
+        Err(PairError::BadPin) => json_error(StatusCode::UNAUTHORIZED, "badPin"),
+        Err(PairError::Locked { retry_after }) => (
+            StatusCode::TOO_MANY_REQUESTS,
+            Json(serde_json::json!({
+                "error": "tooManyAttempts",
+                "retryAfter": retry_after.as_secs().max(1),
+            })),
+        )
+            .into_response(),
+    }
+}
+
+/// `GET /api/session`: whether this browser may upload, so the page knows to ask for a PIN.
+pub(crate) async fn session(State(access): State<Access>, headers: HeaderMap) -> Response {
+    Json(serde_json::json!({
+        "pinRequired": access.require_pin(),
+        "paired": access.allows(token(&headers)),
+    }))
+    .into_response()
+}
