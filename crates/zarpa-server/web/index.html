@@ -204,6 +204,31 @@
         border: 0;
         font: inherit;
       }
+      #target {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        margin: 0 0 16px;
+        font-size: 14px;
+        color: var(--c-muted);
+      }
+      #target-select {
+        padding: 12px 14px;
+        border: 2px solid transparent;
+        border-radius: var(--radius-md);
+        background: var(--c-surface);
+        color: var(--c-text);
+        font: inherit;
+      }
+      #target-select:focus {
+        border-color: var(--c-signal);
+        outline: none;
+      }
+      .dl .from {
+        display: block;
+        color: var(--c-muted);
+        font-size: 12px;
+      }
       #downloads {
         margin-top: 28px;
       }
@@ -289,6 +314,10 @@
       </form>
     </section>
     <section id="send" class="pane" hidden>
+      <label id="target" hidden
+        ><span data-i18n="sendTo">Send to another device</span>
+        <select id="target-select"></select>
+      </label>
       <div class="btns">
         <label class="btn"
           ><span data-i18n="files">Choose files</span><input id="f" type="file" multiple
@@ -336,6 +365,10 @@
           notAccepted: "The PC did not accept the files.",
           notSent: "not sent",
           downloads: "Downloads from the PC",
+          sendTo: "Send to another device",
+          thisPc: "This PC",
+          fromDevice: "From {name}",
+          unknownDevice: "That device is no longer paired.",
         },
         es: {
           title: "Enviar a este PC",
@@ -364,6 +397,10 @@
           notAccepted: "El PC no aceptó los archivos.",
           notSent: "no enviado",
           downloads: "Descargas del PC",
+          sendTo: "Enviar a otro dispositivo",
+          thisPc: "Este PC",
+          fromDevice: "De {name}",
+          unknownDevice: "Ese dispositivo ya no está emparejado.",
         },
       };
       // `?lang=es` or `?lang=en` overrides the browser language.
@@ -387,7 +424,40 @@
         $("#pair-msg").textContent = message;
         if (!paired) $("#pin").focus();
         paired ? startDownloads() : stopDownloads();
+        if (paired) refreshDevices();
       }
+
+      /** The device id picked to receive the next uploads; "" means this PC. */
+      let target = "";
+      let devicesKey = "";
+      /** Lists the other paired devices; the picker only shows when there is one. */
+      async function refreshDevices() {
+        try {
+          const r = await fetch("/api/devices", { cache: "no-store" });
+          if (!r.ok) return;
+          const devices = await r.json();
+          const key = JSON.stringify(devices);
+          if (key === devicesKey) return;
+          devicesKey = key;
+          const select = $("#target-select");
+          if (!devices.some((d) => d.id === target)) target = "";
+          select.replaceChildren(
+            ...[{ id: "", name: T("thisPc") }, ...devices].map((d) => {
+              const option = document.createElement("option");
+              option.value = d.id;
+              option.textContent = d.name;
+              return option;
+            }),
+          );
+          select.value = target;
+          $("#target").hidden = devices.length === 0;
+        } catch {
+          // Offline for now: the picker refreshes the next time it is opened.
+        }
+      }
+      $("#target-select").addEventListener("change", (e) => (target = e.target.value));
+      $("#target-select").addEventListener("focus", refreshDevices);
+      $("#target-select").addEventListener("pointerdown", refreshDevices);
 
       let downloadsTimer = null;
       let downloadsKey = "";
@@ -423,6 +493,12 @@
               const name = document.createElement("span");
               name.className = "name";
               name.textContent = item.name;
+              if (item.from) {
+                const from = document.createElement("span");
+                from.className = "from";
+                from.textContent = T("fromDevice", { name: item.from });
+                name.append(from);
+              }
               const size = document.createElement("span");
               size.className = "size";
               size.textContent = fmt(item.size);
@@ -580,6 +656,18 @@
         const r = await fetch("/api/status?" + q, { cache: "no-store" });
         if (r.status === 401) throw unpaired();
         if (r.status === 403) throw notAccepted();
+        if (
+          r.status === 400 &&
+          (
+            await r
+              .clone()
+              .json()
+              .catch(() => ({}))
+          ).error === "unknownDevice"
+        ) {
+          refreshDevices();
+          throw Object.assign(new Error(T("unknownDevice")), { fatal: true });
+        }
         if (!r.ok) throw new Error("HTTP " + r.status);
         return r.json();
       }
@@ -599,7 +687,12 @@
       }
 
       async function sendWithRetry(f, row) {
-        const q = "name=" + encodeURIComponent(f._path) + "&size=" + f.size;
+        const q =
+          "name=" +
+          encodeURIComponent(f._path) +
+          "&size=" +
+          f.size +
+          (target ? "&to=" + encodeURIComponent(target) : "");
         const t0 = Date.now();
         let state = null,
           startOffset = null,
@@ -630,6 +723,18 @@
             if (r.status === 401) throw unpaired();
             if (r.status === 403) throw notAccepted();
             if (r.status === 507) throw Object.assign(new Error(T("diskFull")), { fatal: true });
+            if (
+              r.status === 400 &&
+              (
+                await r
+                  .clone()
+                  .json()
+                  .catch(() => ({}))
+              ).error === "unknownDevice"
+            ) {
+              refreshDevices();
+              throw Object.assign(new Error(T("unknownDevice")), { fatal: true });
+            }
             if (r.status === 400 || r.status === 413)
               throw Object.assign(new Error(T("rejected")), { fatal: true });
             if (!r.ok && r.status !== 409) throw new Error("HTTP " + r.status);

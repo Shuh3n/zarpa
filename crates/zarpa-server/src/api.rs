@@ -10,7 +10,7 @@ use axum::http::{HeaderMap, StatusCode, header};
 use axum::middleware;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
-use axum::{Json, Router};
+use axum::{Extension, Json, Router};
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use tokio::io::AsyncWriteExt;
@@ -20,6 +20,7 @@ use zarpa_core::transfer::{self, ChunkRejection, Progress};
 use crate::auth::{self, Access};
 use crate::events::{self, Events, TransferEvent};
 use crate::outbox::{self, Outbox};
+use crate::relay::{self, Relay};
 use crate::store::FsStore;
 use crate::web;
 
@@ -56,6 +57,7 @@ impl FromRef<AppState> for Events {
 }
 
 pub fn router(dest: PathBuf, events: Events, access: Access, outbox: Outbox) -> Router {
+    relay::spawn_pruning(&access, &outbox);
     let state = AppState {
         store: Arc::new(FsStore::new(dest)),
         events,
@@ -70,6 +72,12 @@ pub fn router(dest: PathBuf, events: Events, access: Access, outbox: Outbox) -> 
             state.access.clone(),
             auth::require_approval,
         ))
+        // The relay target is checked before the PC is asked about the file.
+        .route_layer(middleware::from_fn_with_state(
+            state.access.clone(),
+            relay::require_target,
+        ))
+        .route("/api/devices", get(relay::devices))
         .route("/api/events", get(events::stream))
         .route("/api/outbox", get(outbox::list))
         .route("/api/outbox/{id}", get(outbox::download))
@@ -128,6 +136,7 @@ const IDLE_TIMEOUT: Duration = Duration::from_secs(60);
 async fn chunk(
     State(state): State<AppState>,
     Query(q): Query<ChunkQuery>,
+    relay: Option<Extension<Relay>>,
     headers: HeaderMap,
     body: Body,
 ) -> Response {
@@ -136,13 +145,24 @@ async fn chunk(
     };
     // The work runs in its own task so a client that disconnects cannot cancel it half way:
     // the bytes that arrived are written, the lock is released, and the client resumes.
-    tokio::spawn(receive_chunk(state, q, len, body))
+    tokio::spawn(receive_chunk(state, q, relay.map(|r| r.0), len, body))
         .await
         .unwrap_or_else(|err| error(StatusCode::INTERNAL_SERVER_ERROR, &err.to_string()))
 }
 
-async fn receive_chunk(state: AppState, q: ChunkQuery, len: u64, body: Body) -> Response {
-    let AppState { store, events, .. } = state;
+async fn receive_chunk(
+    state: AppState,
+    q: ChunkQuery,
+    relay: Option<Relay>,
+    len: u64,
+    body: Body,
+) -> Response {
+    let AppState {
+        store,
+        events,
+        access,
+        outbox,
+    } = state;
     let path = transfer::upload_path(&q.name);
     let name = path.to_string();
     let _lock = store.lock(&path, q.size).await;
@@ -184,11 +204,17 @@ async fn receive_chunk(state: AppState, q: ChunkQuery, len: u64, body: Body) -> 
             let complete = offset == q.size;
             if complete {
                 match store.finalize(&path, q.size).await {
-                    Ok(saved) => events.publish(TransferEvent::Completed {
-                        name: name.clone(),
-                        size: q.size,
-                        path: store.absolute(&saved),
-                    }),
+                    Ok(saved) => {
+                        let saved = store.absolute(&saved);
+                        events.publish(TransferEvent::Completed {
+                            name: name.clone(),
+                            size: q.size,
+                            path: saved.clone(),
+                        });
+                        if let Some(relay) = relay {
+                            relay.offer(&access, &outbox, saved);
+                        }
+                    }
                     Err(err) => return error(StatusCode::INTERNAL_SERVER_ERROR, &err.to_string()),
                 }
             }

@@ -4,6 +4,7 @@ use std::io::SeekFrom;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 
+use axum::Extension;
 use axum::Json;
 use axum::body::Body;
 use axum::extract::{Path, State};
@@ -14,6 +15,7 @@ use tokio::io::{AsyncReadExt, AsyncSeekExt};
 use tokio::sync::watch;
 
 use crate::api::error;
+use crate::auth::{Access, Device};
 
 /// An offered file as clients see it. The local path is never part of it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -22,6 +24,12 @@ pub struct OutboxItem {
     pub id: String,
     pub name: String,
     pub size: u64,
+    /// Set on a file relayed from a phone: the only device that may see it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub for_device: Option<String>,
+    /// Set on a relayed file: the name of the phone that sent it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
 }
 
 struct Entry {
@@ -54,8 +62,31 @@ impl Outbox {
         self.entries.lock().unwrap_or_else(|p| p.into_inner())
     }
 
-    /// Offers the regular file at `path` under a new random id.
+    /// Offers the regular file at `path` to everyone, under a new random id.
     pub fn add(&self, path: PathBuf) -> std::io::Result<OutboxItem> {
+        self.push(path, None, None)
+    }
+
+    /// Offers the regular file at `path` only to the device `to_device_id`, sent by `from_name`.
+    pub fn add_for(
+        &self,
+        path: PathBuf,
+        to_device_id: &str,
+        from_name: &str,
+    ) -> std::io::Result<OutboxItem> {
+        self.push(
+            path,
+            Some(to_device_id.to_string()),
+            Some(from_name.to_string()),
+        )
+    }
+
+    fn push(
+        &self,
+        path: PathBuf,
+        for_device: Option<String>,
+        from: Option<String>,
+    ) -> std::io::Result<OutboxItem> {
         let meta = std::fs::metadata(&path)?;
         if !meta.is_file() {
             return Err(std::io::Error::new(
@@ -71,6 +102,8 @@ impl Outbox {
             id: random_id(),
             name,
             size: meta.len(),
+            for_device,
+            from,
         };
         self.entries().push(Entry {
             item: item.clone(),
@@ -99,17 +132,51 @@ impl Outbox {
         self.entries().iter().map(|e| e.item.clone()).collect()
     }
 
+    /// What `device_id` may see: items for everyone and items relayed to it. `None` is a
+    /// caller that is not a paired device and sees only items for everyone.
+    pub fn list_for(&self, device_id: Option<&str>) -> Vec<OutboxItem> {
+        self.entries()
+            .iter()
+            .filter(|e| visible(&e.item, device_id))
+            .map(|e| e.item.clone())
+            .collect()
+    }
+
+    /// Drops relayed items whose target device is no longer in `paired`.
+    pub(crate) fn retain_targets(&self, paired: &[String]) {
+        let removed = {
+            let mut entries = self.entries();
+            let before = entries.len();
+            entries.retain(|e| {
+                e.item
+                    .for_device
+                    .as_ref()
+                    .is_none_or(|d| paired.contains(d))
+            });
+            entries.len() != before
+        };
+        if removed {
+            self.changed.send_replace(());
+        }
+    }
+
     /// Fires after every add or remove.
     pub fn changes(&self) -> watch::Receiver<()> {
         self.changed.subscribe()
     }
 
-    fn find(&self, id: &str) -> Option<(OutboxItem, PathBuf)> {
+    fn find(&self, id: &str, device_id: Option<&str>) -> Option<(OutboxItem, PathBuf)> {
         self.entries()
             .iter()
-            .find(|e| e.item.id == id)
+            .find(|e| e.item.id == id && visible(&e.item, device_id))
             .map(|e| (e.item.clone(), e.path.clone()))
     }
+}
+
+fn visible(item: &OutboxItem, device_id: Option<&str>) -> bool {
+    item.for_device
+        .as_deref()
+        .is_none_or(|target| Some(target) == device_id)
 }
 
 fn random_id() -> String {
@@ -118,8 +185,19 @@ fn random_id() -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-pub(crate) async fn list(State(outbox): State<Outbox>) -> Json<Vec<OutboxItem>> {
-    Json(outbox.list())
+/// Drops relayed items of devices that were revoked, so none outlives its target.
+pub(crate) fn prune(outbox: &Outbox, access: &Access) {
+    let paired: Vec<String> = access.devices().into_iter().map(|d| d.id).collect();
+    outbox.retain_targets(&paired);
+}
+
+pub(crate) async fn list(
+    State(outbox): State<Outbox>,
+    State(access): State<Access>,
+    device: Option<Extension<Device>>,
+) -> Json<Vec<OutboxItem>> {
+    prune(&outbox, &access);
+    Json(outbox.list_for(device.as_ref().map(|d| d.id.as_str())))
 }
 
 /// A satisfiable byte range, both ends inclusive.
@@ -178,11 +256,14 @@ fn content_disposition(name: &str) -> String {
 
 pub(crate) async fn download(
     State(outbox): State<Outbox>,
+    State(access): State<Access>,
+    device: Option<Extension<Device>>,
     Path(id): Path<String>,
     headers: HeaderMap,
 ) -> Response {
     let not_found = || error(StatusCode::NOT_FOUND, "notFound");
-    let Some((item, path)) = outbox.find(&id) else {
+    prune(&outbox, &access);
+    let Some((item, path)) = outbox.find(&id, device.as_ref().map(|d| d.id.as_str())) else {
         return not_found();
     };
     let Ok(mut file) = tokio::fs::File::open(&path).await else {
