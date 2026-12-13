@@ -190,11 +190,15 @@ fn watch_access(app: AppHandle, access: &Access, devices_file: PathBuf) {
     let mut changes = access.changes();
     let access = access.clone();
     tauri::async_runtime::spawn(async move {
-        while changes.changed().await.is_ok() {
+        // Saves once up front: a device paired before this watcher subscribed is not lost.
+        loop {
             if let Err(err) = json_file::write(&devices_file, &access.devices()) {
                 eprintln!("Zarpa could not save the paired devices: {err}");
             }
             let _ = app.emit(ACCESS_EVENT, ());
+            if changes.changed().await.is_err() {
+                break;
+            }
         }
     });
 }
