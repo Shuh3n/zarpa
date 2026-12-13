@@ -172,6 +172,44 @@
       .row.err .meta {
         color: var(--c-danger);
       }
+      [hidden] {
+        display: none !important;
+      }
+      .pane {
+        animation: row-in var(--dur-slow) var(--ease-out) both;
+      }
+      #pair-form {
+        display: grid;
+        gap: 12px;
+        margin-top: 8px;
+      }
+      #pin {
+        width: 100%;
+        padding: 14px;
+        border: 1px solid var(--c-border);
+        border-radius: var(--radius-md);
+        background: var(--c-surface);
+        color: var(--c-text);
+        font-family: var(--font-mono);
+        font-size: 28px;
+        letter-spacing: 0.3em;
+        text-align: center;
+        transition: border-color var(--dur-base) var(--ease-out);
+      }
+      #pin:focus {
+        border-color: var(--c-signal);
+        outline: none;
+      }
+      #pair-form button {
+        border: 0;
+        font: inherit;
+      }
+      #pair-msg {
+        min-height: 20px;
+        margin: 0;
+        color: var(--c-danger);
+        font-size: 14px;
+      }
     </style>
   </head>
   <body>
@@ -192,18 +230,37 @@
     <p class="hint" data-i18n="hint">
       Keep this page open (and the phone unlocked) until everything finishes.
     </p>
-    <div class="btns">
-      <label class="btn"
-        ><span data-i18n="files">Choose files</span><input id="f" type="file" multiple
-      /></label>
-      <label class="btn alt" id="dirbtn"
-        ><span data-i18n="folder">Choose folder</span
-        ><input id="d" type="file" webkitdirectory multiple
-      /></label>
-    </div>
-    <div id="drop" data-i18n="drop">or drag &amp; drop files and folders here</div>
-    <div id="total" aria-live="polite"></div>
-    <div id="list"></div>
+    <section id="pair" class="pane" hidden>
+      <p class="hint" data-i18n="pairHint">Type the PIN shown on the PC (Zarpa, Receive screen).</p>
+      <form id="pair-form">
+        <input
+          id="pin"
+          inputmode="numeric"
+          autocomplete="one-time-code"
+          maxlength="7"
+          placeholder="000 000"
+          data-i18n-label="pinLabel"
+          aria-label="PIN"
+          required
+        />
+        <button class="btn" type="submit" data-i18n="pair">Pair</button>
+        <p id="pair-msg" role="alert"></p>
+      </form>
+    </section>
+    <section id="send" class="pane" hidden>
+      <div class="btns">
+        <label class="btn"
+          ><span data-i18n="files">Choose files</span><input id="f" type="file" multiple
+        /></label>
+        <label class="btn alt" id="dirbtn"
+          ><span data-i18n="folder">Choose folder</span
+          ><input id="d" type="file" webkitdirectory multiple
+        /></label>
+      </div>
+      <div id="drop" data-i18n="drop">or drag &amp; drop files and folders here</div>
+      <div id="total" aria-live="polite"></div>
+      <div id="list"></div>
+    </section>
     <script>
       const $ = (s) => document.querySelector(s);
 
@@ -223,6 +280,14 @@
           rejected: "rejected by the PC",
           gaveUp: "gave up: {why}",
           retrying: "connection lost, retrying… (reconnect cable / hotspot)",
+          pairHint: "Type the PIN shown on the PC (Zarpa, Receive screen).",
+          pinLabel: "PIN",
+          pair: "Pair",
+          badPin: "That PIN is not right. Check the PC and try again.",
+          tooMany: "Too many tries. Wait {s} s and try again.",
+          unpaired: "The PC no longer accepts this device. Pair it again.",
+          diskFull: "The PC's disk is full.",
+          offline: "Cannot reach the PC. Check the cable or the network.",
         },
         es: {
           title: "Enviar a este PC",
@@ -240,6 +305,14 @@
           gaveUp: "se abandonó: {why}",
           retrying:
             "se perdió la conexión, reintentando… (vuelve a conectar el cable o el punto de acceso)",
+          pairHint: "Escribe el PIN que muestra el PC (Zarpa, pantalla Recibir).",
+          pinLabel: "PIN",
+          pair: "Vincular",
+          badPin: "Ese PIN no es correcto. Revisa el PC e inténtalo de nuevo.",
+          tooMany: "Demasiados intentos. Espera {s} s y vuelve a intentarlo.",
+          unpaired: "El PC ya no acepta este dispositivo. Vincúlalo de nuevo.",
+          diskFull: "El disco del PC está lleno.",
+          offline: "No se puede llegar al PC. Revisa el cable o la red.",
         },
       };
       // `?lang=es` or `?lang=en` overrides the browser language.
@@ -252,6 +325,61 @@
       document
         .querySelectorAll("[data-i18n]")
         .forEach((el) => (el.textContent = T(el.dataset.i18n)));
+      document
+        .querySelectorAll("[data-i18n-label]")
+        .forEach((el) => el.setAttribute("aria-label", T(el.dataset.i18nLabel)));
+
+      /** Shows the PIN form, or the file pickers once this browser is paired. */
+      function showPane(paired, message = "") {
+        $("#pair").hidden = paired;
+        $("#send").hidden = !paired;
+        $("#pair-msg").textContent = message;
+        if (!paired) $("#pin").focus();
+      }
+
+      function deviceName() {
+        const ua = navigator.userAgent;
+        if (/iPhone/.test(ua)) return "iPhone";
+        if (/iPad/.test(ua)) return "iPad";
+        if (/Android/.test(ua)) return "Android";
+        if (/Windows/.test(ua)) return "Windows PC";
+        if (/Macintosh/.test(ua)) return "Mac";
+        return "Browser";
+      }
+
+      async function checkSession() {
+        try {
+          const r = await fetch("/api/session", { cache: "no-store" });
+          const session = await r.json();
+          showPane(session.paired);
+        } catch {
+          showPane(false, T("offline"));
+        }
+      }
+
+      $("#pair-form").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const pin = $("#pin").value.replace(/\D/g, "");
+        try {
+          const r = await fetch("/api/pair", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ pin, name: deviceName() }),
+          });
+          if (r.ok) {
+            $("#pin").value = "";
+            showPane(true);
+            return;
+          }
+          const body = await r.json().catch(() => ({}));
+          $("#pair-msg").textContent =
+            r.status === 429 ? T("tooMany", { s: body.retryAfter || 30 }) : T("badPin");
+        } catch {
+          $("#pair-msg").textContent = T("offline");
+        }
+      });
+
+      checkSession();
       const fmt = (b) => (b > 1e9 ? (b / 1e9).toFixed(2) + " GB" : (b / 1e6).toFixed(1) + " MB");
       const CHUNK = 8 * 1024 * 1024;
       const MAX_WAIT_MS = 15 * 60 * 1000;
@@ -336,8 +464,15 @@
 
       async function getStatus(q) {
         const r = await fetch("/api/status?" + q, { cache: "no-store" });
+        if (r.status === 401) throw unpaired();
         if (!r.ok) throw new Error("HTTP " + r.status);
         return r.json();
+      }
+
+      /** Stops the upload and sends the user back to the PIN form. */
+      function unpaired() {
+        showPane(false, T("unpaired"));
+        return Object.assign(new Error(T("unpaired")), { fatal: true });
       }
 
       async function sendWithRetry(f, row) {
@@ -369,6 +504,8 @@
               method: "PUT",
               body: f.slice(state.offset, end),
             });
+            if (r.status === 401) throw unpaired();
+            if (r.status === 507) throw Object.assign(new Error(T("diskFull")), { fatal: true });
             if (r.status === 400 || r.status === 413)
               throw Object.assign(new Error(T("rejected")), { fatal: true });
             if (!r.ok && r.status !== 409) throw new Error("HTTP " + r.status);
