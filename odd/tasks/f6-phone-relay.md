@@ -28,14 +28,27 @@ Branch: `feat/f6-phone-relay` (on top of `feat/f5-send`) · Delivery: ask-on-ris
 
 ## Tasks
 
-| ID  | Specs | Route                | Status  | Commit |
-| --- | ----- | -------------------- | ------- | ------ |
-| T1  | S2–S5 | delegated (writer E) | pending |        |
-| T2  | S6    | inline               | pending |        |
-| T3  | S1    | inline + verifier    | pending |        |
+| ID  | Specs | Route                | Status | Commit           |
+| --- | ----- | -------------------- | ------ | ---------------- |
+| T1  | S2–S5 | delegated (writer E) | done   | 13ebfd9, 0dfaaa1 |
+| T2  | S6    | inline               | done   | eab0ba2          |
+| T3  | S1    | inline + verifier    | done   | relay tests      |
 
 ## Log
 
 - **L1** (2026-12-13) User: "Sí, agrégala como fase antes de la F6" (the phone-to-phone phase, option 1: the PC as automatic relay), then "Arranca la fase 6".
 - **L2** Route: T1 is delegated to one writer under the context backstop, because the parent context is long. T2 depends on T1's API, so it runs after it, inline.
 - **L3** Risk: item 2. Per-device visibility of outbox items is an authorization rule, so T1 gets an independent verifier and a review.
+- **L4** T1 is done.
+  - Writer E wrote the code first, so no RED was observed for its 7 relay tests. The page assertion was observed RED.
+  - T2: the RED test "shows who a relayed file is from and for" failed, then passed. Vitest 90/90, desktop Rust 27.
+- **L5** Independent verifier: S2, S4 and S5 pass. S3 had one blocker, fixed in 0dfaaa1.
+  - Blocker: when the PC already had a file with the same name and size, the sender skipped every chunk and the relay never happened.
+  - Fix: status now offers the file, once per device.
+  - Also fixed: a repeated `to` was silently ignored; it now gets 400 `unknownDevice`.
+  - The verifier's probes became `tests/relay_edges.rs`, 4 tests. RED was observed: 2 failed, then 4 passed.
+  - Follow-ups (non-blocking):
+    - a device can relay to itself;
+    - device names are chosen by the phone, so "From" can be impersonated;
+    - a `.part` file is left behind when the target is revoked mid-upload.
+  - S1 is covered by HTTP tests that play phones A and B. It was not checked on real phones.
