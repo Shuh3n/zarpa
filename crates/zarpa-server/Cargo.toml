@@ -1,0 +1,13 @@
+[package]
+name = "zarpa-server"
+description = "HTTP adapter for Zarpa: chunked uploads, downloads and the embedded phone web client."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

@@ -4,7 +4,7 @@ Status: **name approved: Zarpa**. Logo and palette are proposals.
 
 ## Name
 
-**Zarpa** (Spanish): from *zarpar*, a ship leaving port with its cargo; *zarpa* is also a claw that grabs. Your files grab, leave and arrive.
+**Zarpa** (Spanish): from _zarpar_, a ship leaving port with its cargo; _zarpa_ is also a claw that grabs. Your files grab, leave and arrive.
 
 - Technical names: repo `zarpa`, crates `zarpa-core`, `zarpa-server`, `zarpa-discovery`.
 - Checked on 2026-12-13: the `zarpa` crate is free on crates.io and no notable GitHub project uses the name.
@@ -20,20 +20,20 @@ Status: **name approved: Zarpa**. Logo and palette are proposals.
 
 ## Color system (dark-first)
 
-| Token | Hex | Use |
-|---|---|---|
-| `--c-bg` | `#0B0D12` | App background (Carbon) |
-| `--c-surface` | `#12151C` | Cards, panels |
-| `--c-surface-2` | `#1A1F29` | Hover / raised |
-| `--c-border` | `#262C38` | Dividers, scrollbar thumb |
-| `--c-text` | `#E8ECF3` | Primary text |
-| `--c-muted` | `#8A93A6` | Secondary text |
-| `--c-primary` | `#FF5A1F` | Brand / main actions (Rust orange) |
-| `--c-primary-hover` | `#FF7A3D` | Hover |
-| `--c-signal` | `#22D3EE` | Network, progress, links |
-| `--c-success` | `#34D399` | Done |
-| `--c-warning` | `#FBBF24` | Retrying, paused |
-| `--c-danger` | `#F43F5E` | Errors, revoke |
+| Token               | Hex       | Use                                |
+| ------------------- | --------- | ---------------------------------- |
+| `--c-bg`            | `#0B0D12` | App background (Carbon)            |
+| `--c-surface`       | `#12151C` | Cards, panels                      |
+| `--c-surface-2`     | `#1A1F29` | Hover / raised                     |
+| `--c-border`        | `#262C38` | Dividers, scrollbar thumb          |
+| `--c-text`          | `#E8ECF3` | Primary text                       |
+| `--c-muted`         | `#8A93A6` | Secondary text                     |
+| `--c-primary`       | `#FF5A1F` | Brand / main actions (Rust orange) |
+| `--c-primary-hover` | `#FF7A3D` | Hover                              |
+| `--c-signal`        | `#22D3EE` | Network, progress, links           |
+| `--c-success`       | `#34D399` | Done                               |
+| `--c-warning`       | `#FBBF24` | Retrying, paused                   |
+| `--c-danger`        | `#F43F5E` | Errors, revoke                     |
 
 Rules:
 

@@ -1,0 +1,13 @@
+[package]
+name = "zarpa-core"
+description = "Domain logic for Zarpa: transfers, chunks, peers and safe paths. No I/O frameworks."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

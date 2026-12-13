@@ -1,6 +1,6 @@
 # Zarpa roadmap: Local Drop → Rust desktop app (.exe)
 
-Status: **planning**. Nothing implemented yet.
+Status: **F0 (repo and scaffold) in progress.**
 
 ## 1. Starting point (what `local-drop.zip` does today)
 
@@ -22,15 +22,15 @@ One Windows `.exe` (installer + portable) written in Rust that:
 
 ## 3. Stack decision
 
-| Layer | Choice | Why |
-|---|---|---|
-| Desktop shell | **Tauri 2** | Rust backend, small `.exe` (~10 MB), uses WebView2 (preinstalled on Windows 11), builds NSIS/MSI installers. |
-| Transfer server | **axum + tokio** | Async, streams chunks to disk without buffering whole files. Runs inside the Tauri process. |
-| Desktop UI | **React + TypeScript + Vite** | Matches container/presentational + atomic design. |
-| Motion | **Motion (framer-motion)** | `AnimatePresence` for modal/page exit animations, `layout` for smooth card expand/collapse. |
-| Phone UI | Same design tokens, lightweight page served by axum, embedded with `rust-embed` | Phones install nothing. |
-| Discovery | `mdns-sd` | PC ↔ PC finds peers automatically. |
-| QR | `qrcode` crate | Scan to open the address on the phone. |
+| Layer           | Choice                                                                          | Why                                                                                                          |
+| --------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| Desktop shell   | **Tauri 2**                                                                     | Rust backend, small `.exe` (~10 MB), uses WebView2 (preinstalled on Windows 11), builds NSIS/MSI installers. |
+| Transfer server | **axum + tokio**                                                                | Async, streams chunks to disk without buffering whole files. Runs inside the Tauri process.                  |
+| Desktop UI      | **React + TypeScript + Vite**                                                   | Matches container/presentational + atomic design.                                                            |
+| Motion          | **Motion (framer-motion)**                                                      | `AnimatePresence` for modal/page exit animations, `layout` for smooth card expand/collapse.                  |
+| Phone UI        | Same design tokens, lightweight page served by axum, embedded with `rust-embed` | Phones install nothing.                                                                                      |
+| Discovery       | `mdns-sd`                                                                       | PC ↔ PC finds peers automatically.                                                                           |
+| QR              | `qrcode` crate                                                                  | Scan to open the address on the phone.                                                                       |
 
 Rejected: **egui/iced** (pure Rust UI) — smaller, but custom scrollbars, exit animations and layout animations are much more work; the UI rules in section 5 favor a web view.
 
@@ -53,29 +53,29 @@ files-sender/
 
 ### HTTP API (v1, compatible with today's protocol + auth)
 
-| Method | Path | Purpose |
-|---|---|---|
-| GET | `/` | Phone web client |
-| POST | `/api/pair` | Exchange the 6-digit PIN shown on the PC for a session token |
-| GET | `/api/status?name&size` | Resume offset |
-| PUT | `/api/chunk?name&size&offset` | Upload a chunk (streamed to `.part`) |
-| GET | `/api/outbox` | Files the PC is offering (PC → phone) |
-| GET | `/api/outbox/:id` | Download with `Range` support (resumable) |
-| GET | `/api/events` | SSE: live progress for the desktop UI |
+| Method | Path                          | Purpose                                                      |
+| ------ | ----------------------------- | ------------------------------------------------------------ |
+| GET    | `/`                           | Phone web client                                             |
+| POST   | `/api/pair`                   | Exchange the 6-digit PIN shown on the PC for a session token |
+| GET    | `/api/status?name&size`       | Resume offset                                                |
+| PUT    | `/api/chunk?name&size&offset` | Upload a chunk (streamed to `.part`)                         |
+| GET    | `/api/outbox`                 | Files the PC is offering (PC → phone)                        |
+| GET    | `/api/outbox/:id`             | Download with `Range` support (resumable)                    |
+| GET    | `/api/events`                 | SSE: live progress for the desktop UI                        |
 
 ## 5. UI rules (non-negotiable)
 
 Defined once as tokens in `design/tokens.css` and `design/motion.ts`; components never hardcode durations.
 
-| Rule | Implementation |
-|---|---|
+| Rule                                | Implementation                                                                                                                                 |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
 | Styled scrollbar, never the default | Thin 8px track, rounded thumb `--c-border` → `--c-primary` on hover, `scrollbar-gutter: stable`; WebKit + `scrollbar-color` for Firefox-based. |
-| Modals animate open **and** close | `AnimatePresence`: backdrop fade 200 ms + panel scale 0.96→1 / translateY 8px, exit reversed. Focus trap, `Esc` closes. |
-| Cards expand/collapse smoothly | Motion `layout` + height auto animation 260 ms, content fades in after height settles. |
-| Button hovers animate | `transition: background-color, transform, box-shadow` 150 ms; press = scale 0.97. |
-| Screen/page transitions | Route-level `AnimatePresence mode="wait"`: fade + 12px slide, 220 ms. |
-| Progress bars | Width animates with spring; never jumps. |
-| Accessibility | All motion respects `prefers-reduced-motion` (durations → 0, keep opacity only). Visible focus rings. |
+| Modals animate open **and** close   | `AnimatePresence`: backdrop fade 200 ms + panel scale 0.96→1 / translateY 8px, exit reversed. Focus trap, `Esc` closes.                        |
+| Cards expand/collapse smoothly      | Motion `layout` + height auto animation 260 ms, content fades in after height settles.                                                         |
+| Button hovers animate               | `transition: background-color, transform, box-shadow` 150 ms; press = scale 0.97.                                                              |
+| Screen/page transitions             | Route-level `AnimatePresence mode="wait"`: fade + 12px slide, 220 ms.                                                                          |
+| Progress bars                       | Width animates with spring; never jumps.                                                                                                       |
+| Accessibility                       | All motion respects `prefers-reduced-motion` (durations → 0, keep opacity only). Visible focus rings.                                          |
 
 Motion tokens:
 
@@ -90,6 +90,7 @@ Motion tokens:
 ## 6. Screens
 
 **Desktop**
+
 1. **Receive (home)** — big QR + addresses grouped by link type (Wi-Fi / Cable / USB iPhone / USB Android), PIN, live incoming transfers.
 2. **Send** — drop zone, pick target (phone via QR/download page, or discovered PC), outgoing progress.
 3. **Devices** — paired devices, revoke, discovered PCs.
@@ -98,21 +99,22 @@ Motion tokens:
 6. **Modals** — pair request, conflict (file exists), firewall help, about.
 
 **Phone (browser)**
+
 1. PIN entry → 2. Upload (files / folder, per-file progress) → 3. Downloads offered by the PC.
 
 ## 7. Phases (route map)
 
 Each phase ends with something runnable and its tests.
 
-| Phase | Deliverable | Done when |
-|---|---|---|
-| **F0 — Repo** | git + GitHub repo, Cargo workspace, Tauri 2 scaffold, ESLint/Prettier, `rustfmt`/`clippy`, CI (test on PR, build `.exe` on tag), README, MIT license | CI green on an empty app |
-| **F1 — Core port** | `core` + `server`: chunked upload, resume, `.part` rename, `SafePath` (port of `safe_name`) | Rust tests cover resume, traversal (`../`, `C:\`, `:` and reserved names), finished-file skip; iPhone upload works |
-| **F2 — Design system** | tokens, scrollbar, Button/Card/Modal/Toast/ProgressBar atoms with the section 5 motion | Storybook-like gallery page shows every animated state |
-| **F3 — Desktop UI** | Receive, History, Settings screens wired via Tauri commands + SSE | Receive a folder from iPhone over USB with live progress |
-| **F4 — Security** | PIN pairing, session tokens, optional "accept incoming?" modal, upload size/disk checks | Unpaired client gets 401; tests for it |
-| **F5 — Send** | Outbox + `Range` downloads (PC → phone), mDNS + PC ↔ PC send | Send 5 GB PC → PC over cable, resume after unplugging |
-| **F6 — Release** | NSIS installer + portable `.exe`, app icon, firewall rule on install, auto-update, GitHub Releases | Tagged `v1.0.0` downloadable from Releases |
+| Phase                  | Deliverable                                                                                                                                          | Done when                                                                                                          |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| **F0 — Repo**          | git + GitHub repo, Cargo workspace, Tauri 2 scaffold, ESLint/Prettier, `rustfmt`/`clippy`, CI (test on PR, build `.exe` on tag), README, MIT license | CI green on an empty app                                                                                           |
+| **F1 — Core port**     | `core` + `server`: chunked upload, resume, `.part` rename, `SafePath` (port of `safe_name`)                                                          | Rust tests cover resume, traversal (`../`, `C:\`, `:` and reserved names), finished-file skip; iPhone upload works |
+| **F2 — Design system** | tokens, scrollbar, Button/Card/Modal/Toast/ProgressBar atoms with the section 5 motion                                                               | Storybook-like gallery page shows every animated state                                                             |
+| **F3 — Desktop UI**    | Receive, History, Settings screens wired via Tauri commands + SSE                                                                                    | Receive a folder from iPhone over USB with live progress                                                           |
+| **F4 — Security**      | PIN pairing, session tokens, optional "accept incoming?" modal, upload size/disk checks                                                              | Unpaired client gets 401; tests for it                                                                             |
+| **F5 — Send**          | Outbox + `Range` downloads (PC → phone), mDNS + PC ↔ PC send                                                                                         | Send 5 GB PC → PC over cable, resume after unplugging                                                              |
+| **F6 — Release**       | NSIS installer + portable `.exe`, app icon, firewall rule on install, auto-update, GitHub Releases                                                   | Tagged `v1.0.0` downloadable from Releases                                                                         |
 
 ## 8. Risks
 

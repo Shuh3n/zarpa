@@ -1,0 +1,42 @@
+/* Zarpa design tokens. Single source for desktop and phone UIs. See design/brand/BRAND.md. */
+:root {
+  /* Color */
+  --c-bg: #0b0d12;
+  --c-surface: #12151c;
+  --c-surface-2: #1a1f29;
+  --c-border: #262c38;
+  --c-text: #e8ecf3;
+  --c-muted: #8a93a6;
+  --c-primary: #ff5a1f;
+  --c-primary-hover: #ff7a3d;
+  --c-on-primary: #0b0d12;
+  --c-signal: #22d3ee;
+  --c-success: #34d399;
+  --c-warning: #fbbf24;
+  --c-danger: #f43f5e;
+
+  /* Motion */
+  --dur-fast: 150ms;
+  --dur-base: 220ms;
+  --dur-slow: 320ms;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+
+  /* Shape */
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 20px;
+
+  /* Type */
+  --font-ui: "Inter", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+  --font-display: "Space Grotesk", var(--font-ui);
+  --font-mono: "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-fast: 0ms;
+    --dur-base: 0ms;
+    --dur-slow: 0ms;
+  }
+}
