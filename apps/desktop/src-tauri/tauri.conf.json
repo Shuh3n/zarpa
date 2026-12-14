@@ -46,6 +46,16 @@
         "languages": ["English", "Spanish"],
         "displayLanguageSelector": false
       }
+    },
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDVGNUM5M0M4MDRBNzMzNzIKUldSeU02Y0V5Sk5jWDhITDlPMmFEZTFSeVVmM3ZndnJWbTZ5NG5jZWdYMFV2TzdLWjVvUkVrL3IK",
+      "endpoints": ["https://github.com/Shuh3n/zarpa/releases/latest/download/latest.json"],
+      "windows": {
+        "installMode": "passive"
+      }
     }
   }
 }
