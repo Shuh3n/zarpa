@@ -302,9 +302,33 @@ fn qr_svg(text: String) -> Result<String, AppError> {
     server::qr_svg(&text).map_err(|detail| AppError::Other { detail })
 }
 
+/// An outbox item as the window shows it: a relayed item also names the device it waits for.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct OutboxEntry {
+    #[serde(flatten)]
+    item: OutboxItem,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    for_name: Option<String>,
+}
+
 #[tauri::command]
-fn outbox_list(state: State<'_, AppState>) -> Vec<OutboxItem> {
-    state.outbox.list()
+fn outbox_list(state: State<'_, AppState>) -> Vec<OutboxEntry> {
+    let devices = state.access.devices();
+    state
+        .outbox
+        .list()
+        .into_iter()
+        .map(|item| {
+            let for_name = item.for_device.as_ref().map(|id| {
+                devices
+                    .iter()
+                    .find(|d| &d.id == id)
+                    .map_or_else(|| id.clone(), |d| d.name.clone())
+            });
+            OutboxEntry { item, for_name }
+        })
+        .collect()
 }
 
 /// Offers each file to phones. Stops at the first one that cannot be read.

@@ -94,7 +94,7 @@ impl Access {
         &self.approvals
     }
 
-    fn device(&self, token: &str) -> Option<Device> {
+    pub(crate) fn device(&self, token: &str) -> Option<Device> {
         self.state().devices.get(token).cloned()
     }
 
@@ -257,17 +257,22 @@ fn token(headers: &HeaderMap) -> Option<&str> {
         .find_map(|pair| pair.trim().strip_prefix(COOKIE)?.strip_prefix('='))
 }
 
-fn json_error(code: StatusCode, error: &str) -> Response {
+pub(crate) fn json_error(code: StatusCode, error: &str) -> Response {
     (code, Json(serde_json::json!({ "error": error }))).into_response()
 }
 
 /// Middleware for the upload APIs: 401 unless the request carries a paired token.
 pub(crate) async fn require_token(
     State(access): State<Access>,
-    request: Request,
+    mut request: Request,
     next: Next,
 ) -> Response {
-    if access.allows(token(request.headers())) {
+    let token = token(request.headers());
+    if access.allows(token) {
+        // Handlers that care who asks read the paired device from the request.
+        if let Some(device) = token.and_then(|t| access.device(t)) {
+            request.extensions_mut().insert(device);
+        }
         next.run(request).await
     } else {
         json_error(StatusCode::UNAUTHORIZED, "unpaired")

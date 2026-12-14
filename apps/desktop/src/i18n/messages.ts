@@ -107,6 +107,8 @@ export const en = {
     "Phones paired with this PC see these files in the downloads section of the phone page.",
   sendPhonesAdd: "Add files",
   sendPhonesEmpty: "No files offered to phones.",
+  sendFromDevice: "From {name}",
+  sendForDevice: "For {name}",
   sendRemoveAria: "Stop offering {name}",
 
   // History
@@ -249,6 +251,8 @@ export const es: Messages = {
     "Los teléfonos vinculados a este PC ven estos archivos en la sección de descargas de la página del teléfono.",
   sendPhonesAdd: "Añadir archivos",
   sendPhonesEmpty: "No hay archivos ofrecidos a los teléfonos.",
+  sendFromDevice: "De {name}",
+  sendForDevice: "Para {name}",
   sendRemoveAria: "Dejar de ofrecer {name}",
 
   historyTitle: "Historial",

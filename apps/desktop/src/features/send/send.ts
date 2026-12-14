@@ -27,6 +27,10 @@ export interface OutboxItem {
   id: string;
   name: string;
   size: number;
+  /** Set on a file a phone relayed through this PC: who sent it. */
+  from?: string;
+  /** Set on a file a phone relayed through this PC: the device it is waiting for. */
+  forName?: string;
 }
 
 /** Mirrors the desktop `send::SendFailure`. */

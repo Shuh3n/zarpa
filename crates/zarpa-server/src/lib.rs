@@ -5,6 +5,7 @@ mod approval;
 mod auth;
 mod events;
 mod outbox;
+mod relay;
 mod store;
 mod web;
 
