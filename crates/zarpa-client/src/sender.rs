@@ -70,6 +70,9 @@ fn http_client() -> Client {
     // Zarpa talks plain HTTP on the LAN, but when another crate in the same build (the Tauri
     // updater) turns on reqwest's TLS without a crypto provider, building any client panics
     // unless a provider is installed. Installing one is a no-op if one is already there.
+    // Same provider the updater installs; TLS is never used by this client, so the missing
+    // post-quantum key exchange behind the deprecation does not matter here.
+    #[allow(deprecated)]
     let _ = rustls::crypto::ring::default_provider().install_default();
     Client::builder()
         .connect_timeout(CONNECT_TIMEOUT)
