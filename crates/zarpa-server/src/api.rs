@@ -73,13 +73,18 @@ pub fn router(dest: PathBuf, events: Events, access: Access, outbox: Outbox) -> 
         outbox,
         uploaders: Uploaders::default(),
     };
-    // Layers run outside in: the token check first, then "ask before receiving".
+    // Layers run outside in: the token check, the relay target, "receiving is on", then
+    // "ask before receiving".
     let uploads = Router::new()
         .route("/api/status", get(status))
         .route("/api/chunk", put(chunk))
         .route_layer(middleware::from_fn_with_state(
             state.access.clone(),
             auth::require_approval,
+        ))
+        .route_layer(middleware::from_fn_with_state(
+            state.access.clone(),
+            auth::require_receiving,
         ))
         // The relay target is checked before the PC is asked about the file.
         .route_layer(middleware::from_fn_with_state(
