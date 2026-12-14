@@ -124,3 +124,20 @@ describe("SettingsScreen security", () => {
     expect(screen.getByText("No paired devices.")).toBeInTheDocument();
   });
 });
+
+describe("SettingsScreen updates", () => {
+  it("shows the Updates card only when it gets update props", () => {
+    setup();
+    expect(screen.queryByText("Updates")).not.toBeInTheDocument();
+  });
+
+  it("shows the Updates card with its callbacks", async () => {
+    const onCheck = vi.fn();
+    setup({
+      updates: { currentVersion: "1.0.0", state: { kind: "idle" }, onCheck, onInstall: vi.fn() },
+    });
+    expect(screen.getByText("Updates")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Check for updates" }));
+    expect(onCheck).toHaveBeenCalled();
+  });
+});
