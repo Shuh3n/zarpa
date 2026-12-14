@@ -20,9 +20,9 @@ Branch: `feat/ui-home-redesign` · Delivery: ask-on-risk · Runner: `cargo test 
 
 | ID | Specs | Route | Status | Commit |
 |----|-------|-------|--------|--------|
-| T1 | S6 (backend gate) | inline | pending | |
-| T2 | S1, S6 (home + nav), S2, S7, S8 | inline | pending | |
-| T3 | S3, S4, S5, S9 | inline | pending | |
+| T1 | S6 (backend gate) | inline | done — RED (missing methods) → GREEN, `cargo test -p zarpa-server` ok | b979ce6 |
+| T2 | S1, S6 (home + nav), S2, S7, S8 | inline | done — 121 vitest ok | 3a335c9 |
+| T3 | S3, S4, S5, S9 | inline | done — Select/Checkbox RED → GREEN | c036820 |
 
 Risk: T1 is item 2 (upload guard).
 
@@ -30,3 +30,6 @@ Risk: T1 is item 2 (upload guard).
 
 - **L1** (2026-12-14) User: "Quita la pestaña de DESIGN porque no es necesaria. Por qué hay tantas opciones de IP? se ve aparatoso y no tan minimalista. Estiliza el Dropdown de toda la APP, que no sea el genérico Anima cuando se activa/deselecciona un check Se ve cortado el circulo de carga. Haz que la página home sea como dos botones de recibir, enviar y como con unas, son dos cards de diferentes colores con iconos y que al presionar ahí sí aparezca como el que se habilitó el computador para recibir, no que esté recibiendo todo el tiempo, sino que se habilitó para recibir. Y creo que lo de que sean tantas IP creo que es un poco innecesario, o sea, hace que sea estorboso y organiza mejor como todas las cosas. El pin to pair, que el pin cambie cada 30 segundos y que haya como un círculo que muestre cuánto tiempo falta para que se quite. Y lo de incoming, que pues salga solo cuando ya realmente empezó una transferencia. El historial, agrégale iconos, en settings agrega iconos también para que sea un poco más ameno de leer y"
 - **L2** (2026-12-14) The same server also serves the outbox and pairing. User chose "Bloquear subidas (Recomendado)".
+- **L3** (2026-12-14) Turning receiving on issues a fresh PIN, so each session starts its 30 s count from zero. The PIN timestamp is taken when the window sees the new PIN (an event callback), because React forbids `Date.now()` during render. The 403 for `notReceiving` reuses the existing "not accepted" path in the client and the phone page; only the copy now says to turn Receive on.
+- **L4** (2026-12-14) Checks: `cargo test -p zarpa-server` ok, `cargo test -p zarpa-desktop` 27 ok, `npm test` 121 ok, tsc and eslint clean, impeccable detector reports only a pre-existing toast border (`ui.css:276`). Home screenshot checked in the running app. The receive view, dropdown and checkbox were not clicked through in the real window. Independent verifier launched for T1 (risk item 2).
+- **L5** (2026-12-14) Independent verifier on T1: no blockers. Layer order is token → target → receiving → approval, and only `/api/status` and `/api/chunk` write to disk. The `receiving` flag survives server restarts because `Access` is shared. Caveat: relayed files still land in this PC's store and history while receiving is off. This matches S6 as written. Parent spot check: `cargo test -p zarpa-server --test relay` ok.
