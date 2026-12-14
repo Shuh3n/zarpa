@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
-import { Button, Card, Checkbox, Icon, Modal, Select } from "../../ui";
+import { Button, Card, Checkbox, Icon, Modal, NumberField, Select } from "../../ui";
 import { formatDateTime } from "../../lib/format";
 import { transition } from "../../ui/motion";
 import { describeError } from "../../i18n/errors";
@@ -83,19 +83,17 @@ export function SettingsScreen({
 
       <Card icon="plug" title={t("settingsPort")} subtitle={t("settingsPortHint")}>
         <div className="setting">
-          <input
+          <NumberField
             id="port"
-            className="setting__input"
-            aria-label={t("settingsPort")}
-            type="number"
-            inputMode="numeric"
+            label={t("settingsPort")}
+            value={portText}
+            onChange={setPortText}
             min={1024}
             max={65535}
-            value={portText}
-            onChange={(e) => setPortText(e.target.value)}
-            aria-invalid={!portOk}
+            decrementLabel={t("settingsPortDecrease")}
+            incrementLabel={t("settingsPortIncrease")}
+            error={portOk ? undefined : t("settingsPortInvalid")}
           />
-          {!portOk && <span className="setting__hint">{t("settingsPortInvalid")}</span>}
         </div>
       </Card>
 

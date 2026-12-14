@@ -28,7 +28,7 @@ describe("SettingsScreen", () => {
   it("shows the current settings and nothing to save yet", () => {
     setup();
     expect(screen.getByText(settings.dest)).toBeInTheDocument();
-    expect(screen.getByLabelText("Port")).toHaveValue(8000);
+    expect(screen.getByLabelText("Port")).toHaveValue("8000");
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
   });
 
