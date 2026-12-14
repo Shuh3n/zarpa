@@ -14,21 +14,68 @@
   gap: 16px;
 }
 
-.receive__logo {
-  width: 56px;
-  height: 56px;
+.receive__beacon {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  background: rgb(34 211 238 / 0.12);
+  color: var(--c-signal);
+}
+
+/* A soft ring breathes out of the badge while this PC is receiving. */
+.receive__beacon::after {
+  position: absolute;
+  inset: 0;
+  border: 2px solid var(--c-signal);
+  border-radius: inherit;
+  content: "";
+  opacity: 0;
+  animation: beacon 2.4s var(--ease-out) infinite;
+}
+
+.receive__beacon--off {
+  background: rgb(244 63 94 / 0.12);
+  color: var(--c-danger);
+}
+
+.receive__beacon--off::after {
+  animation: none;
+}
+
+@keyframes beacon {
+  0% {
+    opacity: 0.6;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.35);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .receive__beacon::after {
+    animation: none;
+  }
+}
+
+.receive__heading {
+  flex: 1;
+  min-width: 0;
 }
 
 .receive__title {
   margin: 0;
-  font: 700 28px/1.1 var(--font-display);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  font: 700 26px/1.1 var(--font-display);
 }
 
 .receive__subtitle {
-  margin: 2px 0 0;
-  color: var(--c-signal);
+  margin: 4px 0 0;
+  color: var(--c-muted);
 }
 
 .receive__section {
@@ -73,6 +120,7 @@
   display: flex;
   align-items: center;
   gap: 10px;
+  color: var(--c-muted);
   margin-top: auto;
   padding-top: 16px;
   border-top: 1px solid var(--c-border);
@@ -88,17 +136,148 @@
 }
 
 .address__kind {
+  flex: none;
   color: var(--c-muted);
+  font-size: 12px;
 }
 
 .address__kind--iphoneUsb {
   color: var(--c-signal);
 }
 
-.address__url {
+.main-address {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.main-address__row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius-md);
+  background: var(--c-surface);
+}
+
+.main-address__text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.main-address__url {
+  overflow: hidden;
   font-family: var(--font-mono);
   font-size: 20px;
   font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.main-address__actions,
+.others__actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+}
+
+.copy-btn__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.icon-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--c-surface-2);
+  color: var(--c-text);
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
+}
+
+.icon-btn:hover:not(:disabled) {
+  background: var(--c-border);
+}
+
+.icon-btn:active:not(:disabled) {
+  transform: scale(0.94);
+}
+
+.icon-btn:disabled {
+  color: var(--c-signal);
+  cursor: default;
+}
+
+.others__toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--c-muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: color var(--dur-fast) var(--ease-out);
+}
+
+.others__toggle:hover {
+  color: var(--c-text);
+}
+
+.others__chevron {
+  display: inline-grid;
+}
+
+.others__body {
+  overflow: hidden;
+}
+
+.others__list {
+  display: flex;
+  flex-direction: column;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.others__item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 0;
+  border-top: 1px solid var(--c-border);
+}
+
+.others__url {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.others__hint {
+  padding-top: 8px;
 }
 
 .receive__connect {
@@ -113,18 +292,6 @@
   flex-direction: column;
   gap: 12px;
   min-width: 0;
-}
-
-.receive__group {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.receive__group h3 {
-  margin: 4px 0 0;
-  font-size: 13px;
-  font-weight: 600;
 }
 
 .receive__link {
@@ -182,6 +349,11 @@
   gap: 12px;
 }
 
+.transfer__icon {
+  flex: none;
+  color: var(--c-signal);
+}
+
 .transfer__name {
   flex: 1;
   overflow: hidden;
@@ -225,7 +397,6 @@
 .pin {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 16px;
   padding: 14px 16px;
   border: 1px solid var(--c-border);
@@ -256,4 +427,59 @@
   margin: 0;
   color: var(--c-muted);
   font-size: 13px;
+}
+
+.pin__text {
+  flex: 1;
+  min-width: 0;
+}
+
+.pin__ring {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+}
+
+.pin__ring svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+}
+
+.pin__ring-track,
+.pin__ring-fill {
+  fill: none;
+  stroke-width: 3;
+}
+
+.pin__ring-track {
+  stroke: var(--c-surface-2);
+}
+
+/* Drains over the PIN's lifetime; the key on the circle restarts it for each new PIN. */
+.pin__ring-fill {
+  stroke: var(--c-signal);
+  stroke-linecap: round;
+  stroke-dashoffset: 0;
+  animation-name: pin-drain;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+  transition: stroke var(--dur-base) var(--ease-out);
+}
+
+@keyframes pin-drain {
+  to {
+    stroke-dashoffset: 94.25;
+  }
+}
+
+.pin__seconds {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 700;
 }

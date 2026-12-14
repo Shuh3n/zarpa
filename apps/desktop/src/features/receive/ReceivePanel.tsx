@@ -1,13 +1,14 @@
 import { AnimatePresence, LayoutGroup, motion } from "motion/react";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { describeError } from "../../i18n/errors";
 import { useI18n } from "../../i18n/I18n";
 import type { MessageKey } from "../../i18n/messages";
 import { formatBytes } from "../../lib/format";
-import logo from "../../logo-mark.svg";
 import { Button, Card, Modal, ProgressBar } from "../../ui";
+import { Icon, fileIcon, type IconName } from "../../ui/Icon";
 import { transition } from "../../ui/motion";
 import type { Address, AddressKind, ServerInfo } from "./serverInfo";
+import { PIN_PERIOD_MS } from "./pinRotation";
 import type { Transfer } from "./transfers";
 import "./ReceivePanel.css";
 
@@ -15,8 +16,6 @@ const KIND_LABEL: Record<AddressKind, MessageKey> = {
   iphoneUsb: "kindIphoneUsb",
   network: "kindNetwork",
 };
-
-const KIND_ORDER: AddressKind[] = ["iphoneUsb", "network"];
 
 export interface ReceivePanelProps {
   info: ServerInfo | null;
@@ -27,7 +26,11 @@ export interface ReceivePanelProps {
   onClearFinished: () => void;
   /** PIN a new device must type, or null when no PIN is required. */
   pin: string | null;
+  /** When the PIN was issued (ms since epoch), or null when it does not rotate. */
+  pinIssuedAt: number | null;
   onRenewPin: () => void;
+  /** Turns receiving off. */
+  onStop: () => void;
   /** SVG markup of a QR code for `url`. */
   qrSvg: (url: string) => Promise<string>;
 }
@@ -41,17 +44,20 @@ export function ReceivePanel({
   onShowFile,
   onClearFinished,
   pin,
+  pinIssuedAt,
   onRenewPin,
+  onStop,
   qrSvg,
 }: ReceivePanelProps) {
   const { t } = useI18n();
   const [chosenUrl, setChosenUrl] = useState<string | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
   const addresses = info?.addresses ?? [];
-  const qrUrl = addresses.find((a) => a.url === chosenUrl)?.url ?? addresses[0]?.url ?? null;
+  const [main, ...others] = addresses;
+  const qrUrl = addresses.find((a) => a.url === chosenUrl)?.url ?? main?.url ?? null;
 
-  // While files arrive, progress matters most: it moves to the top and the connection
-  // details fold away (one click to reopen them for another device).
+  // Incoming shows only once a transfer starts. Then progress matters most: it moves to the
+  // top and the connection details fold away (one click to reopen them for another device).
   const receiving = transfers.length > 0;
   const anyFinished = transfers.some((t) => t.status === "done");
 
@@ -59,35 +65,25 @@ export function ReceivePanel({
     <div className="receive__connect">
       {qrUrl && <QrCode url={qrUrl} qrSvg={qrSvg} />}
       <div className="receive__addresses">
-        <h2 className="receive__label">{t("receiveOpenOn")}</h2>
-        {KIND_ORDER.map((kind) => {
-          const group = addresses.filter((a) => a.kind === kind);
-          if (group.length === 0) return null;
-          const headingId = `kind-${kind}`;
-          return (
-            <section key={kind} className="receive__group" aria-labelledby={headingId}>
-              <h3 id={headingId} className={`address__kind address__kind--${kind}`}>
-                {t(KIND_LABEL[kind])}
-              </h3>
-              <ul className="receive__list">
-                <AnimatePresence initial={false}>
-                  {group.map((address) => (
-                    <AddressCard
-                      key={address.url}
-                      address={address}
-                      showingQr={address.url === qrUrl}
-                      onCopy={onCopy}
-                      onShowQr={() => setChosenUrl(address.url)}
-                    />
-                  ))}
-                </AnimatePresence>
-              </ul>
-            </section>
-          );
-        })}
-        {info && addresses.length === 0 && <p className="receive__muted">{t("noNetwork")}</p>}
-        <p className="receive__muted">{t("iphoneHint")}</p>
-        {pin && <PinBadge pin={pin} onRenew={onRenewPin} />}
+        {main ? (
+          <MainAddress
+            address={main}
+            showingQr={main.url === qrUrl}
+            onCopy={onCopy}
+            onShowQr={() => setChosenUrl(main.url)}
+          />
+        ) : (
+          info && <p className="receive__muted">{t("noNetwork")}</p>
+        )}
+        {others.length > 0 && (
+          <OtherAddresses
+            addresses={others}
+            qrUrl={qrUrl}
+            onCopy={onCopy}
+            onShowQr={setChosenUrl}
+          />
+        )}
+        {pin && <PinBadge pin={pin} issuedAt={pinIssuedAt} onRenew={onRenewPin} />}
         <div>
           <button type="button" className="receive__link" onClick={() => setHelpOpen(true)}>
             {t("cantConnect")}
@@ -103,36 +99,39 @@ export function ReceivePanel({
         <h2 id="incoming-heading" className="receive__label">
           {t("incoming")}
         </h2>
-        {receiving && (
-          <Button variant="ghost" size="sm" disabled={!anyFinished} onClick={onClearFinished}>
-            {t("clearFinished")}
-          </Button>
-        )}
+        <Button variant="ghost" size="sm" disabled={!anyFinished} onClick={onClearFinished}>
+          {t("clearFinished")}
+        </Button>
       </div>
-      {transfers.length === 0 ? (
-        <p className="receive__muted">{t("nothingIncoming")}</p>
-      ) : (
-        <ul className="receive__list">
-          <AnimatePresence initial={false}>
-            {transfers.map((transfer) => (
-              <TransferRow key={transfer.key} transfer={transfer} onShowFile={onShowFile} />
-            ))}
-          </AnimatePresence>
-        </ul>
-      )}
+      <ul className="receive__list">
+        <AnimatePresence initial={false}>
+          {transfers.map((transfer) => (
+            <TransferRow key={transfer.key} transfer={transfer} onShowFile={onShowFile} />
+          ))}
+        </AnimatePresence>
+      </ul>
     </section>
   );
 
   return (
     <main className="receive">
       <header className="receive__header">
-        <img className="receive__logo" src={logo} alt="" />
-        <div>
-          <h1 className="receive__title">Zarpa</h1>
-          <p className="receive__subtitle">
+        <span
+          className={`receive__beacon${info?.error ? " receive__beacon--off" : ""}`}
+          aria-hidden="true"
+        >
+          <Icon name="receive" size={22} />
+        </span>
+        <div className="receive__heading">
+          <h1 className="receive__title">
             {info?.error ? t("receiveNotReceiving") : t("receiveReady")}
-          </p>
+          </h1>
+          {!info?.error && <p className="receive__subtitle">{t("receiveReadyHint")}</p>}
         </div>
+        <Button variant="ghost" size="sm" onClick={onStop}>
+          <Icon name="power" size={16} />
+          {t("stopReceiving")}
+        </Button>
       </header>
 
       {info?.error && (
@@ -142,38 +141,31 @@ export function ReceivePanel({
       )}
 
       <LayoutGroup>
-        {receiving ? (
-          <>
-            <motion.div key="incoming" layout transition={transition.slow}>
-              {incoming}
-            </motion.div>
-            {!info?.error && (
-              <motion.div key="connect" layout transition={transition.slow}>
-                <Card title={t("connectAnother")} subtitle={t("connectAnotherHint")} expandable>
-                  {connection}
-                </Card>
-              </motion.div>
-            )}
-          </>
-        ) : (
-          <>
-            {!info?.error && (
-              <motion.div key="connect" layout transition={transition.slow}>
-                {connection}
-              </motion.div>
-            )}
-            <motion.div key="incoming" layout transition={transition.slow}>
-              {incoming}
-            </motion.div>
-          </>
+        {receiving && (
+          <motion.div key="incoming" layout transition={transition.slow}>
+            {incoming}
+          </motion.div>
         )}
+        {!info?.error &&
+          (receiving ? (
+            <motion.div key="connect" layout transition={transition.slow}>
+              <Card title={t("connectAnother")} subtitle={t("connectAnotherHint")} expandable>
+                {connection}
+              </Card>
+            </motion.div>
+          ) : (
+            <motion.div key="connect" layout transition={transition.slow}>
+              {connection}
+            </motion.div>
+          ))}
       </LayoutGroup>
 
       {info && (
         <footer className="receive__footer">
+          <Icon name="folder" size={18} className="receive__footer-icon" />
           <span className="receive__muted">{t("savingTo")}</span>
           <code className="receive__path">{info.dest}</code>
-          <Button variant="ghost" onClick={onOpenFolder}>
+          <Button variant="ghost" size="sm" onClick={onOpenFolder}>
             {t("openFolder")}
           </Button>
         </footer>
@@ -184,11 +176,217 @@ export function ReceivePanel({
   );
 }
 
-function PinBadge({ pin, onRenew }: { pin: string; onRenew: () => void }) {
+function MainAddress({
+  address,
+  showingQr,
+  onCopy,
+  onShowQr,
+}: {
+  address: Address;
+  showingQr: boolean;
+  onCopy: ReceivePanelProps["onCopy"];
+  onShowQr: () => void;
+}) {
   const { t } = useI18n();
   return (
+    <section className="main-address" aria-labelledby="main-address-heading">
+      <h2 id="main-address-heading" className="receive__label">
+        {t("receiveOpenOn")}
+      </h2>
+      <div className="main-address__row">
+        <div className="main-address__text">
+          <code className="main-address__url">{address.url}</code>
+          <span className={`address__kind address__kind--${address.kind}`}>
+            {t(KIND_LABEL[address.kind])}
+          </span>
+        </div>
+        <div className="main-address__actions">
+          {!showingQr && (
+            <IconButton icon="qr" label={t("qrAria", { url: address.url })} onClick={onShowQr} />
+          )}
+          <CopyButton url={address.url} onCopy={onCopy} />
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function OtherAddresses({
+  addresses,
+  qrUrl,
+  onCopy,
+  onShowQr,
+}: {
+  addresses: Address[];
+  qrUrl: string | null;
+  onCopy: ReceivePanelProps["onCopy"];
+  onShowQr: (url: string) => void;
+}) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  const listId = useId();
+  return (
+    <div className="others">
+      <button
+        type="button"
+        className="others__toggle"
+        aria-expanded={open}
+        aria-controls={listId}
+        onClick={() => setOpen((o) => !o)}
+      >
+        {t("otherAddresses", { count: addresses.length })}
+        <motion.span
+          className="others__chevron"
+          animate={{ rotate: open ? 180 : 0 }}
+          transition={transition.base}
+        >
+          <Icon name="chevronDown" size={16} />
+        </motion.span>
+      </button>
+      <AnimatePresence initial={false}>
+        {open && (
+          <motion.div
+            id={listId}
+            key="list"
+            className="others__body"
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: "auto", opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={transition.base}
+          >
+            <ul className="others__list">
+              {addresses.map((address) => (
+                <li key={address.url} className="others__item">
+                  <code className="others__url">{address.url}</code>
+                  <span className={`address__kind address__kind--${address.kind}`}>
+                    {t(KIND_LABEL[address.kind])}
+                  </span>
+                  <span className="others__actions">
+                    <IconButton
+                      icon="qr"
+                      label={t("qrAria", { url: address.url })}
+                      disabled={address.url === qrUrl}
+                      onClick={() => onShowQr(address.url)}
+                    />
+                    <CopyButton url={address.url} onCopy={onCopy} compact />
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <p className="receive__muted others__hint">{t("iphoneHint")}</p>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
+function IconButton({
+  icon,
+  label,
+  onClick,
+  disabled,
+}: {
+  icon: IconName;
+  label: string;
+  onClick: () => void;
+  disabled?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      className="icon-btn"
+      aria-label={label}
+      title={label}
+      disabled={disabled}
+      onClick={onClick}
+    >
+      <Icon name={icon} size={18} />
+    </button>
+  );
+}
+
+function CopyButton({
+  url,
+  onCopy,
+  compact = false,
+}: {
+  url: string;
+  onCopy: ReceivePanelProps["onCopy"];
+  compact?: boolean;
+}) {
+  const { t } = useI18n();
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    await onCopy(url);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1600);
+  };
+  return (
+    <Button
+      variant={compact ? "ghost" : "primary"}
+      size="sm"
+      onClick={() => void copy()}
+      aria-label={t("copyAria", { url })}
+    >
+      <AnimatePresence mode="wait" initial={false}>
+        <motion.span
+          key={copied ? "copied" : "copy"}
+          className="copy-btn__label"
+          initial={{ opacity: 0, y: 4 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -4 }}
+          transition={transition.fast}
+        >
+          <Icon name={copied ? "check" : "copy"} size={15} />
+          {copied ? t("copied") : t("copy")}
+        </motion.span>
+      </AnimatePresence>
+    </Button>
+  );
+}
+
+const RING_RADIUS = 15;
+const RING_LENGTH = 2 * Math.PI * RING_RADIUS;
+
+function PinBadge({
+  pin,
+  issuedAt,
+  onRenew,
+}: {
+  pin: string;
+  issuedAt: number | null;
+  onRenew: () => void;
+}) {
+  const { t } = useI18n();
+  const now = useNow(issuedAt !== null);
+  const elapsed = issuedAt === null ? 0 : Math.min(PIN_PERIOD_MS, Math.max(0, now - issuedAt));
+  const left = Math.ceil((PIN_PERIOD_MS - elapsed) / 1000);
+  return (
     <section className="pin" aria-labelledby="pin-heading">
-      <div>
+      {issuedAt !== null && (
+        <div className="pin__ring" role="timer" aria-label={t("pinCountdown", { seconds: left })}>
+          <svg viewBox="0 0 36 36" aria-hidden="true">
+            <circle className="pin__ring-track" cx="18" cy="18" r={RING_RADIUS} />
+            <circle
+              key={issuedAt}
+              className="pin__ring-fill"
+              cx="18"
+              cy="18"
+              r={RING_RADIUS}
+              strokeDasharray={RING_LENGTH}
+              style={{
+                animationDuration: `${PIN_PERIOD_MS}ms`,
+                animationDelay: `-${elapsed}ms`,
+              }}
+            />
+          </svg>
+          <span className="pin__seconds" aria-hidden="true">
+            {left}
+          </span>
+        </div>
+      )}
+      <div className="pin__text">
         <h3 id="pin-heading" className="pin__label">
           {t("pinTitle")}
         </h3>
@@ -196,9 +394,9 @@ function PinBadge({ pin, onRenew }: { pin: string; onRenew: () => void }) {
           <motion.output
             key={pin}
             className="pin__code"
-            initial={{ opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -6 }}
+            initial={{ opacity: 0, y: 6, filter: "blur(4px)" }}
+            animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+            exit={{ opacity: 0, y: -6, filter: "blur(4px)" }}
             transition={transition.base}
           >
             {`${pin.slice(0, 3)} ${pin.slice(3)}`}
@@ -206,11 +404,20 @@ function PinBadge({ pin, onRenew }: { pin: string; onRenew: () => void }) {
         </AnimatePresence>
         <p className="pin__hint">{t("pinHint")}</p>
       </div>
-      <Button variant="ghost" size="sm" onClick={onRenew}>
-        {t("newPin")}
-      </Button>
+      <IconButton icon="refresh" label={t("newPin")} onClick={onRenew} />
     </section>
   );
+}
+
+/** The current time, refreshed every second while `ticking`. */
+function useNow(ticking: boolean): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!ticking) return;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [ticking]);
+  return now;
 }
 
 function QrCode({ url, qrSvg }: { url: string; qrSvg: ReceivePanelProps["qrSvg"] }) {
@@ -250,68 +457,6 @@ function QrCode({ url, qrSvg }: { url: string; qrSvg: ReceivePanelProps["qrSvg"]
   );
 }
 
-function AddressCard({
-  address,
-  showingQr,
-  onCopy,
-  onShowQr,
-}: {
-  address: Address;
-  showingQr: boolean;
-  onCopy: ReceivePanelProps["onCopy"];
-  onShowQr: () => void;
-}) {
-  const { t } = useI18n();
-  const [copied, setCopied] = useState(false);
-
-  const copy = async () => {
-    await onCopy(address.url);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1600);
-  };
-
-  return (
-    <motion.li
-      layout
-      className="address"
-      initial={{ opacity: 0, y: 8 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, y: -8 }}
-      transition={transition.base}
-    >
-      <Card
-        title={<code className="address__url">{address.url}</code>}
-        actions={
-          <>
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={showingQr}
-              onClick={onShowQr}
-              aria-label={t("qrAria", { url: address.url })}
-            >
-              {t("qrButton")}
-            </Button>
-            <Button onClick={copy} aria-label={t("copyAria", { url: address.url })}>
-              <AnimatePresence mode="wait" initial={false}>
-                <motion.span
-                  key={copied ? "copied" : "copy"}
-                  initial={{ opacity: 0, y: 4 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -4 }}
-                  transition={transition.fast}
-                >
-                  {copied ? t("copied") : t("copy")}
-                </motion.span>
-              </AnimatePresence>
-            </Button>
-          </>
-        }
-      />
-    </motion.li>
-  );
-}
-
 function TransferRow({
   transfer,
   onShowFile,
@@ -332,6 +477,7 @@ function TransferRow({
       transition={transition.base}
     >
       <div className="transfer__top">
+        <Icon name={fileIcon(transfer.name)} size={18} className="transfer__icon" />
         <span className="transfer__name">{transfer.name}</span>
         <span className="transfer__size">
           {done

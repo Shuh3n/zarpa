@@ -2,11 +2,9 @@
 export const en = {
   // App shell and toasts
   navAria: "Screens",
-  navReceive: "Receive",
-  navSend: "Send",
   navHistory: "History",
   navSettings: "Settings",
-  navDesign: "Design",
+  navHome: "Home",
   toastReceived: "Received {name}",
   toastSettingsSaved: "Settings saved",
   toastReceiverRestarted: "The receiver restarted.",
@@ -38,7 +36,11 @@ export const en = {
   showInFolder: "Show {name} in folder",
 
   // Receive
-  receiveReady: "Ready to receive files",
+  receiveReady: "Receiving",
+  receiveReadyHint: "Phones and PCs on your network can send files to this PC.",
+  stopReceiving: "Stop receiving",
+  otherAddresses: "Other addresses ({count})",
+  pinCountdown: "New PIN in {seconds} s",
   receiveNotReceiving: "Not receiving",
   receiveOpenOn: "On the phone or other PC, open:",
   kindIphoneUsb: "iPhone · USB cable",
@@ -49,7 +51,6 @@ export const en = {
   cantConnect: "Device can't connect?",
   incoming: "Incoming",
   clearFinished: "Clear finished",
-  nothingIncoming: "Nothing incoming yet.",
   savingTo: "Saving to",
   openFolder: "Open folder",
   connectAnother: "Connect another device",
@@ -69,6 +70,15 @@ export const en = {
     "Allow Zarpa through the firewall: Windows Security → Firewall & network protection → Allow an app through firewall → tick Zarpa for Private networks.",
   helpAddress: "On the phone, type the address exactly, including :{port}.",
   gotIt: "Got it",
+
+  // Home
+  homeTagline: "Move files between this PC, your phone and other PCs.",
+  homeReceive: "Receive",
+  homeReceiveHint: "Let phones and other PCs send files to this PC.",
+  homeReceiveOff: "Off",
+  homeReceiveOn: "Receiving",
+  homeSend: "Send",
+  homeSendHint: "Send files to another PC or offer them to your phone.",
 
   // Send
   sendTitle: "Send",
@@ -96,7 +106,8 @@ export const en = {
   sendJobCancelled: "Cancelled",
   sendJobFailed: "Stopped",
   sendErrUnpaired: "The other PC does not know this one. Type its PIN again.",
-  sendErrNotAccepted: "The other PC did not accept the files. Make sure Receive is turned on there.",
+  sendErrNotAccepted:
+    "The other PC did not accept the files. Make sure Receive is turned on there.",
   sendErrDiskFull: "The other PC has no room for these files.",
   sendErrRejected: "The other PC rejected the request ({detail}).",
   sendErrBadPin: "That PIN is wrong.",
@@ -158,11 +169,9 @@ export type Messages = Record<MessageKey, string>;
 
 export const es: Messages = {
   navAria: "Pantallas",
-  navReceive: "Recibir",
-  navSend: "Enviar",
   navHistory: "Historial",
   navSettings: "Ajustes",
-  navDesign: "Diseño",
+  navHome: "Inicio",
   toastReceived: "Recibido {name}",
   toastSettingsSaved: "Ajustes guardados",
   toastReceiverRestarted: "El receptor se reinició.",
@@ -193,7 +202,11 @@ export const es: Messages = {
   show: "Mostrar",
   showInFolder: "Mostrar {name} en la carpeta",
 
-  receiveReady: "Listo para recibir archivos",
+  receiveReady: "Recibiendo",
+  receiveReadyHint: "Los teléfonos y PCs de tu red pueden enviarle archivos a este PC.",
+  stopReceiving: "Dejar de recibir",
+  otherAddresses: "Otras direcciones ({count})",
+  pinCountdown: "Nuevo PIN en {seconds} s",
   receiveNotReceiving: "No está recibiendo",
   receiveOpenOn: "En el teléfono u otro PC, abre:",
   kindIphoneUsb: "iPhone · cable USB",
@@ -205,7 +218,6 @@ export const es: Messages = {
   cantConnect: "¿El dispositivo no se conecta?",
   incoming: "Entrantes",
   clearFinished: "Quitar terminados",
-  nothingIncoming: "Todavía no llega nada.",
   savingTo: "Se guarda en",
   openFolder: "Abrir carpeta",
   connectAnother: "Conectar otro dispositivo",
@@ -226,6 +238,13 @@ export const es: Messages = {
   helpAddress: "En el teléfono, escribe la dirección exacta, incluido :{port}.",
   gotIt: "Entendido",
 
+  homeTagline: "Mueve archivos entre este PC, tu teléfono y otros PCs.",
+  homeReceive: "Recibir",
+  homeReceiveHint: "Deja que teléfonos y otros PCs le envíen archivos a este PC.",
+  homeReceiveOff: "Apagado",
+  homeReceiveOn: "Recibiendo",
+  homeSend: "Enviar",
+  homeSendHint: "Envía archivos a otro PC u ofrécelos a tu teléfono.",
   sendTitle: "Enviar",
   sendToPc: "A otro PC",
   sendToPcHint: "Elige un PC de tu red o escribe su dirección.",

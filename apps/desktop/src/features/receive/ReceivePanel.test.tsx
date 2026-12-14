@@ -24,7 +24,9 @@ function setup(overrides: Partial<ReceivePanelProps> = {}) {
     onShowFile: vi.fn(),
     onClearFinished: vi.fn(),
     pin: "042917",
+    pinIssuedAt: Date.now(),
     onRenewPin: vi.fn(),
+    onStop: vi.fn(),
     qrSvg: vi.fn().mockResolvedValue("<svg data-testid='qr'></svg>"),
     ...overrides,
   };
@@ -33,13 +35,32 @@ function setup(overrides: Partial<ReceivePanelProps> = {}) {
 }
 
 describe("ReceivePanel", () => {
-  it("groups addresses by link type", () => {
+  it("shows one main address and folds the others away", async () => {
     setup();
-    const usb = screen.getByRole("region", { name: "iPhone · USB cable" });
-    expect(within(usb).getByText("http://172.20.10.2:8000")).toBeInTheDocument();
-    const wifi = screen.getByRole("region", { name: "Wi-Fi / network" });
-    expect(within(wifi).getByText("http://192.168.1.20:8000")).toBeInTheDocument();
+    const main = screen.getByRole("region", { name: "On the phone or other PC, open:" });
+    expect(within(main).getByText("http://172.20.10.2:8000")).toBeInTheDocument();
+    expect(within(main).getByText("iPhone · USB cable")).toBeInTheDocument();
+    expect(screen.queryByText("http://192.168.1.20:8000")).not.toBeInTheDocument();
+
+    const more = screen.getByRole("button", { name: "Other addresses (1)" });
+    expect(more).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(more);
+    expect(more).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText("http://192.168.1.20:8000")).toBeInTheDocument();
     expect(screen.getByText(info.dest)).toBeInTheDocument();
+  });
+
+  it("offers no fold when there is a single address", () => {
+    setup({ info: { ...info, addresses: [info.addresses[1]] } });
+    expect(screen.getByText("http://192.168.1.20:8000")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /other addresses/i })).not.toBeInTheDocument();
+  });
+
+  it("stops receiving on request", async () => {
+    const props = setup();
+    expect(screen.getByRole("heading", { name: "Receiving" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Stop receiving" }));
+    expect(props.onStop).toHaveBeenCalledTimes(1);
   });
 
   it("shows a QR code for the first address and switches on request", async () => {
@@ -48,6 +69,7 @@ describe("ReceivePanel", () => {
     expect(qr.getAttribute("src")).toMatch(/^data:image\/svg\+xml/);
     expect(props.qrSvg).toHaveBeenCalledWith("http://172.20.10.2:8000");
 
+    await userEvent.click(screen.getByRole("button", { name: "Other addresses (1)" }));
     await userEvent.click(
       screen.getByRole("button", { name: "Show QR for http://192.168.1.20:8000" }),
     );
@@ -58,8 +80,8 @@ describe("ReceivePanel", () => {
 
   it("copies an address and confirms it", async () => {
     const props = setup();
-    await userEvent.click(screen.getByRole("button", { name: "Copy http://192.168.1.20:8000" }));
-    expect(props.onCopy).toHaveBeenCalledWith("http://192.168.1.20:8000");
+    await userEvent.click(screen.getByRole("button", { name: "Copy http://172.20.10.2:8000" }));
+    expect(props.onCopy).toHaveBeenCalledWith("http://172.20.10.2:8000");
     expect(await screen.findByText("Copied")).toBeInTheDocument();
   });
 
@@ -92,9 +114,10 @@ describe("ReceivePanel", () => {
     expect(props.onShowFile).toHaveBeenCalledWith("C:\\Zarpa\\b.jpg");
   });
 
-  it("says when nothing is arriving", () => {
+  it("hides the incoming section until a transfer starts", () => {
     setup();
-    expect(screen.getByText("Nothing incoming yet.")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Incoming" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Nothing incoming yet.")).not.toBeInTheDocument();
   });
 
   it("explains how to let devices through the firewall", async () => {
@@ -109,7 +132,7 @@ describe("ReceivePanel", () => {
       info: { ...info, error: { kind: "portBusy", port: 8000, detail: "in use" }, addresses: [] },
     });
     expect(screen.getByRole("alert")).toHaveTextContent("Port 8000 is not available (in use).");
-    expect(screen.getByText("Not receiving")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Not receiving" })).toBeInTheDocument();
   });
 
   describe("while receiving", () => {
@@ -147,14 +170,12 @@ describe("ReceivePanel", () => {
     });
   });
 
-  it("shows the connection details first while nothing is arriving", () => {
+  it("shows the connection details open while nothing is arriving", () => {
     setup();
     expect(
       screen.queryByRole("button", { name: /connect another device/i }),
     ).not.toBeInTheDocument();
-    const usb = screen.getByRole("region", { name: "iPhone · USB cable" });
-    const incoming = screen.getByRole("heading", { name: "Incoming" });
-    expect(usb.compareDocumentPosition(incoming) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByText("http://172.20.10.2:8000")).toBeInTheDocument();
   });
 
   it("speaks Spanish when Spanish is chosen", async () => {
@@ -170,20 +191,23 @@ describe("ReceivePanel", () => {
           onShowFile={vi.fn()}
           onClearFinished={vi.fn()}
           pin={null}
+          pinIssuedAt={null}
           onRenewPin={vi.fn()}
+          onStop={vi.fn()}
           qrSvg={vi.fn().mockResolvedValue("<svg></svg>")}
         />
       </I18nProvider>,
     );
-    expect(screen.getByText("Listo para recibir archivos")).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "iPhone · cable USB" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Recibiendo" })).toBeInTheDocument();
+    expect(screen.getByText("iPhone · cable USB")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Abrir carpeta" })).toBeInTheDocument();
     localStorage.clear();
   });
 
-  it("shows the PIN to pair and can replace it", async () => {
+  it("shows the PIN to pair with its countdown and can replace it", async () => {
     const props = setup();
     expect(screen.getByText("042 917")).toBeInTheDocument();
+    expect(screen.getByRole("timer", { name: "New PIN in 30 s" })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "New PIN" }));
     expect(props.onRenewPin).toHaveBeenCalledTimes(1);
   });

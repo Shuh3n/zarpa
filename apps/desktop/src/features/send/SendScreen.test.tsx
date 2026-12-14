@@ -173,7 +173,11 @@ describe("SendScreen", () => {
         { ...job, id: "job-3", state: "finished", fileState: "done", position: 5, sent: 1024 },
       ],
     });
-    expect(screen.getByText("The other PC did not accept the files.")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "The other PC did not accept the files. Make sure Receive is turned on there.",
+      ),
+    ).toBeInTheDocument();
     expect(screen.getByText("Finished")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Cancel" })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Clear finished" }));

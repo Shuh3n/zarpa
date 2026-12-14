@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 /** Mirrors the desktop `settings::Settings`. */
 export interface Settings {
@@ -20,17 +20,30 @@ export interface PairedDevice {
 
 interface AccessInfo {
   requirePin: boolean;
+  /** Whether this PC accepts files right now. */
+  receiving: boolean;
   pin: string;
   devices: PairedDevice[];
 }
 
-/** PIN and paired devices, refreshed whenever a device pairs or is removed. */
+/**
+ * PIN, receiving state and paired devices, refreshed whenever they change.
+ * `pinIssuedAt` is when this window first saw the current PIN (ms since epoch).
+ */
 export function useAccess() {
   const [access, setAccess] = useState<AccessInfo | null>(null);
+  const [pinIssuedAt, setPinIssuedAt] = useState<number | null>(null);
+  const lastPin = useRef<string | null>(null);
 
   const refresh = useCallback(() => {
     invoke<AccessInfo>("access_info")
-      .then(setAccess)
+      .then((info) => {
+        if (info.pin !== lastPin.current) {
+          lastPin.current = info.pin;
+          setPinIssuedAt(Date.now());
+        }
+        setAccess(info);
+      })
       .catch((err: unknown) => console.warn("access_info failed", err));
   }, []);
 
@@ -50,7 +63,12 @@ export function useAccess() {
     await invoke("revoke_device", { id });
   }, []);
 
-  return { access, renewPin, revoke };
+  /** Turns receiving on or off. The access-changed event refreshes `access`. */
+  const setReceiving = useCallback(async (on: boolean) => {
+    await invoke("set_receiving", { on });
+  }, []);
+
+  return { access, pinIssuedAt, renewPin, revoke, setReceiving };
 }
 
 export function useSettings() {

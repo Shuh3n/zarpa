@@ -258,8 +258,12 @@ fn access_info(state: State<'_, AppState>) -> AccessInfo {
 }
 
 /// Turns receiving on or off. Off refuses files for this PC; sending and the outbox still work.
+/// Turning it on issues a fresh PIN, so each receiving session starts its 30 s count anew.
 #[tauri::command]
 fn set_receiving(state: State<'_, AppState>, on: bool) -> bool {
+    if on {
+        state.access.renew_pin();
+    }
     state.access.set_receiving(on);
     on
 }
