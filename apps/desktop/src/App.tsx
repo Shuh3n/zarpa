@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { AppShell, type NavItem } from "./app/AppShell";
 import { Gallery } from "./features/gallery/Gallery";
 import { useHistory } from "./features/history/history";
@@ -20,6 +20,7 @@ import { useServerInfo } from "./features/receive/serverInfo";
 import { useTransfers, type TransferEvent } from "./features/receive/transfers";
 import { pickFolder, useAccess, useSettings, type Settings } from "./features/settings/settings";
 import { SettingsScreen } from "./features/settings/SettingsScreen";
+import { useUpdater } from "./features/update/useUpdater";
 import { I18nProvider, useI18n } from "./i18n/I18n";
 import { formatBytes } from "./lib/format";
 import { Screen, ToastProvider, useToast } from "./ui";
@@ -59,6 +60,24 @@ function Screens() {
   const peers = usePeers();
   const outbox = useOutbox();
   const sendJobs = useSendJobs();
+  const updater = useUpdater();
+  const { state: updateState, check: checkUpdate } = updater;
+
+  // Silent check once at start: only an available update shows anything.
+  useEffect(() => {
+    void checkUpdate({ silent: true });
+  }, [checkUpdate]);
+
+  const offeredVersion = updateState.kind === "available" ? updateState.version : null;
+  useEffect(() => {
+    if (offeredVersion) {
+      toast({
+        title: t("toastUpdateAvailable", { version: offeredVersion }),
+        description: t("toastUpdateHint"),
+        tone: "info",
+      });
+    }
+  }, [offeredVersion, toast, t]);
 
   const addToOutbox = async () => {
     const paths = await pickFiles();
@@ -139,6 +158,12 @@ function Screens() {
             onSave={saveSettings}
             devices={access?.devices ?? []}
             onRevoke={revoke}
+            updates={{
+              currentVersion: updater.version,
+              state: updater.state,
+              onCheck: () => void updater.check(),
+              onInstall: () => void updater.install(),
+            }}
           />
         )}
         {screen === "gallery" && <Gallery />}

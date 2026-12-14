@@ -1,7 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Zarpa",
-  "version": "0.1.0",
+  "mainBinaryName": "Zarpa",
+  "version": "1.0.0",
   "identifier": "com.zarpa.app",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -27,7 +28,7 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis", "msi"],
+    "targets": ["nsis"],
     "category": "Utility",
     "shortDescription": "Send files between PC, iPhone and Android",
     "icon": [
@@ -36,6 +37,26 @@
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "publisher": "Zarpa",
+    "copyright": "MIT License",
+    "windows": {
+      "nsis": {
+        "installMode": "perMachine",
+        "installerHooks": "./windows/hooks.nsh",
+        "languages": ["English", "Spanish"],
+        "displayLanguageSelector": false
+      }
+    },
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDVGNUM5M0M4MDRBNzMzNzIKUldSeU02Y0V5Sk5jWDhITDlPMmFEZTFSeVVmM3ZndnJWbTZ5NG5jZWdYMFV2TzdLWjVvUkVrL3IK",
+      "endpoints": ["https://github.com/Shuh3n/zarpa/releases/latest/download/latest.json"],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
   }
 }

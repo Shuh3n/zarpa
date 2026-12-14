@@ -5,6 +5,7 @@ import { formatDateTime } from "../../lib/format";
 import { transition } from "../../ui/motion";
 import { describeError } from "../../i18n/errors";
 import { useI18n, type LangPref } from "../../i18n/I18n";
+import { UpdateCard, type UpdateCardProps } from "../update/UpdateCard";
 import type { PairedDevice, Settings } from "./settings";
 import "./SettingsScreen.css";
 
@@ -16,6 +17,8 @@ export interface SettingsScreenProps {
   onSave: (next: Settings) => Promise<void>;
   devices: PairedDevice[];
   onRevoke: (id: string) => Promise<void>;
+  /** Props for the Updates card. The card is hidden when absent. */
+  updates?: UpdateCardProps;
 }
 
 const validPort = (port: number) => Number.isInteger(port) && port >= 1024 && port <= 65535;
@@ -27,6 +30,7 @@ export function SettingsScreen({
   onSave,
   devices,
   onRevoke,
+  updates,
 }: SettingsScreenProps) {
   const { t, lang, pref, setPref } = useI18n();
   const [requirePin, setRequirePin] = useState(settings.requirePin);
@@ -164,6 +168,8 @@ export function SettingsScreen({
           </select>
         </div>
       </Card>
+
+      {updates && <UpdateCard {...updates} />}
 
       <AnimatePresence initial={false}>
         {error !== null && (
