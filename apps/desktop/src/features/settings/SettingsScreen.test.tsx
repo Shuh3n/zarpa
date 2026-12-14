@@ -1,0 +1,61 @@
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+import { SettingsScreen, type SettingsScreenProps } from "./SettingsScreen";
+
+const settings = { dest: "C:\\Users\\me\\Downloads\\Zarpa", port: 8000 };
+
+function setup(overrides: Partial<SettingsScreenProps> = {}) {
+  const props: SettingsScreenProps = {
+    settings,
+    onPickFolder: vi.fn().mockResolvedValue("D:\\Inbox"),
+    onSave: vi.fn().mockResolvedValue(undefined),
+    ...overrides,
+  };
+  render(<SettingsScreen {...props} />);
+  return props;
+}
+
+describe("SettingsScreen", () => {
+  it("shows the current settings and nothing to save yet", () => {
+    setup();
+    expect(screen.getByText(settings.dest)).toBeInTheDocument();
+    expect(screen.getByLabelText("Port")).toHaveValue(8000);
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+  });
+
+  it("saves a new folder and port", async () => {
+    const props = setup();
+    await userEvent.click(screen.getByRole("button", { name: "Change folder" }));
+    expect(await screen.findByText("D:\\Inbox")).toBeInTheDocument();
+    const port = screen.getByLabelText("Port");
+    await userEvent.clear(port);
+    await userEvent.type(port, "9000");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(props.onSave).toHaveBeenCalledWith({ dest: "D:\\Inbox", port: 9000 });
+  });
+
+  it("keeps the folder when the picker is cancelled", async () => {
+    setup({ onPickFolder: vi.fn().mockResolvedValue(null) });
+    await userEvent.click(screen.getByRole("button", { name: "Change folder" }));
+    expect(screen.getByText(settings.dest)).toBeInTheDocument();
+  });
+
+  it("shows why saving failed", async () => {
+    setup({ onSave: vi.fn().mockRejectedValue("Port 9000 is not available: in use") });
+    const port = screen.getByLabelText("Port");
+    await userEvent.clear(port);
+    await userEvent.type(port, "9000");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Port 9000 is not available");
+  });
+
+  it("does not offer to save an invalid port", async () => {
+    setup();
+    const port = screen.getByLabelText("Port");
+    await userEvent.clear(port);
+    await userEvent.type(port, "80");
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    expect(screen.getByText("Use a port from 1024 to 65535.")).toBeInTheDocument();
+  });
+});

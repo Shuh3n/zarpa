@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 export type AddressKind = "iphoneUsb" | "network";
 
@@ -19,25 +19,21 @@ export interface ServerInfo {
 /** Addresses change when a cable or hotspot is plugged in, so they are polled. */
 const POLL_MS = 3000;
 
-export function useServerInfo(): ServerInfo | null {
+export function useServerInfo(): { info: ServerInfo | null; refresh: () => void } {
   const [info, setInfo] = useState<ServerInfo | null>(null);
 
-  useEffect(() => {
-    let active = true;
-    const load = () =>
-      invoke<ServerInfo>("server_info")
-        .then((next) => {
-          if (active) setInfo(next);
-        })
-        // Keep the last known state; the next poll tries again.
-        .catch((err: unknown) => console.warn("server_info failed", err));
-    load();
-    const timer = setInterval(load, POLL_MS);
-    return () => {
-      active = false;
-      clearInterval(timer);
-    };
+  const refresh = useCallback(() => {
+    invoke<ServerInfo>("server_info")
+      .then(setInfo)
+      // Keep the last known state; the next poll tries again.
+      .catch((err: unknown) => console.warn("server_info failed", err));
   }, []);
 
-  return info;
+  useEffect(() => {
+    refresh();
+    const timer = setInterval(refresh, POLL_MS);
+    return () => clearInterval(timer);
+  }, [refresh]);
+
+  return { info, refresh };
 }

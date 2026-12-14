@@ -57,6 +57,11 @@ impl FsStore {
         self.root.join(path.to_path_buf())
     }
 
+    /// Where `path` lives on disk.
+    pub fn absolute(&self, path: &SafeRelPath) -> PathBuf {
+        self.abs(path)
+    }
+
     fn locks(&self) -> std::sync::MutexGuard<'_, HashMap<UploadKey, KeyLock>> {
         self.locks
             .lock()

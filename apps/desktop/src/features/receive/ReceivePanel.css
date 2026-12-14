@@ -2,7 +2,7 @@
   display: flex;
   flex-direction: column;
   gap: 28px;
-  max-width: 720px;
+  max-width: 880px;
   min-height: 100%;
   margin: 0 auto;
   padding: 40px 32px;
@@ -99,4 +99,125 @@
   font-family: var(--font-mono);
   font-size: 20px;
   font-weight: 600;
+}
+
+.receive__connect {
+  display: flex;
+  gap: 28px;
+  align-items: flex-start;
+}
+
+.receive__addresses {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.receive__group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.receive__group h3 {
+  margin: 4px 0 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.receive__link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--c-signal);
+  font: inherit;
+  font-size: 13px;
+  text-decoration: underline;
+  text-decoration-color: transparent;
+  text-underline-offset: 3px;
+  cursor: pointer;
+  transition: text-decoration-color var(--dur-fast) var(--ease-out);
+}
+
+.receive__link:hover {
+  text-decoration-color: currentColor;
+}
+
+.qr {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.qr__image {
+  width: 200px;
+  height: 200px;
+  padding: 10px;
+  border-radius: var(--radius-md);
+  background: #fff;
+}
+
+.qr__caption {
+  color: var(--c-muted);
+  font-size: 12px;
+}
+
+.transfer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius-md);
+  background: var(--c-surface);
+}
+
+.transfer__top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.transfer__name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.transfer__size {
+  color: var(--c-muted);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.help-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding-left: 20px;
+  color: var(--c-muted);
+}
+
+.help-steps strong {
+  color: var(--c-text);
+}
+
+@media (max-width: 960px) {
+  .receive__connect {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
+
+.receive__section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
 }

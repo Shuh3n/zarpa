@@ -1,11 +1,11 @@
-//! Upload API: `GET /api/status` and `PUT /api/chunk`.
+//! Upload API: `GET /api/status`, `PUT /api/chunk` and `GET /api/events`.
 
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
 use axum::body::Body;
-use axum::extract::{Query, State};
+use axum::extract::{FromRef, Query, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, put};
@@ -16,18 +16,39 @@ use tokio::io::AsyncWriteExt;
 use zarpa_core::safe_path::SafeRelPath;
 use zarpa_core::transfer::{self, ChunkRejection, Progress};
 
+use crate::events::{self, Events, TransferEvent};
 use crate::store::FsStore;
 use crate::web;
 
-type AppState = Arc<FsStore>;
+#[derive(Clone)]
+struct AppState {
+    store: Arc<FsStore>,
+    events: Events,
+}
 
-pub fn router(dest: PathBuf) -> Router {
+impl FromRef<AppState> for Arc<FsStore> {
+    fn from_ref(state: &AppState) -> Self {
+        Arc::clone(&state.store)
+    }
+}
+
+impl FromRef<AppState> for Events {
+    fn from_ref(state: &AppState) -> Self {
+        state.events.clone()
+    }
+}
+
+pub fn router(dest: PathBuf, events: Events) -> Router {
     Router::new()
         .route("/", get(web::index))
         .route("/tokens.css", get(web::tokens))
         .route("/api/status", get(status))
         .route("/api/chunk", put(chunk))
-        .with_state(Arc::new(FsStore::new(dest)))
+        .route("/api/events", get(events::stream))
+        .with_state(AppState {
+            store: Arc::new(FsStore::new(dest)),
+            events,
+        })
 }
 
 #[derive(Deserialize)]
@@ -58,7 +79,10 @@ impl From<Progress> for ProgressBody {
     }
 }
 
-async fn status(State(store): State<AppState>, Query(q): Query<FileQuery>) -> Json<ProgressBody> {
+async fn status(
+    State(store): State<Arc<FsStore>>,
+    Query(q): Query<FileQuery>,
+) -> Json<ProgressBody> {
     let path = transfer::upload_path(&q.name);
     Json(store.progress(&path, q.size).await.into())
 }
@@ -67,7 +91,7 @@ async fn status(State(store): State<AppState>, Query(q): Query<FileQuery>) -> Js
 const IDLE_TIMEOUT: Duration = Duration::from_secs(60);
 
 async fn chunk(
-    State(store): State<AppState>,
+    State(state): State<AppState>,
     Query(q): Query<ChunkQuery>,
     headers: HeaderMap,
     body: Body,
@@ -77,13 +101,15 @@ async fn chunk(
     };
     // The work runs in its own task so a client that disconnects cannot cancel it half way:
     // the bytes that arrived are written, the lock is released, and the client resumes.
-    tokio::spawn(receive_chunk(store, q, len, body))
+    tokio::spawn(receive_chunk(state, q, len, body))
         .await
         .unwrap_or_else(|err| error(StatusCode::INTERNAL_SERVER_ERROR, &err.to_string()))
 }
 
-async fn receive_chunk(store: AppState, q: ChunkQuery, len: u64, body: Body) -> Response {
+async fn receive_chunk(state: AppState, q: ChunkQuery, len: u64, body: Body) -> Response {
+    let AppState { store, events } = state;
     let path = transfer::upload_path(&q.name);
+    let name = path.to_string();
     let _lock = store.lock(&path, q.size).await;
 
     let progress = store.progress(&path, q.size).await;
@@ -104,12 +130,25 @@ async fn receive_chunk(store: AppState, q: ChunkQuery, len: u64, body: Body) -> 
         }
     }
 
-    match write_chunk(&store, &path, q.size, q.offset, len, body).await {
+    let progress = |received| {
+        events.publish(TransferEvent::Progress {
+            name: name.clone(),
+            size: q.size,
+            received,
+        })
+    };
+    match write_chunk(&store, &path, q.size, q.offset, len, body, &progress).await {
         Ok(WriteOutcome::Written(offset)) => {
+            progress(offset);
             let complete = offset == q.size;
             if complete {
-                if let Err(err) = store.finalize(&path, q.size).await {
-                    return error(StatusCode::INTERNAL_SERVER_ERROR, &err.to_string());
+                match store.finalize(&path, q.size).await {
+                    Ok(saved) => events.publish(TransferEvent::Completed {
+                        name: name.clone(),
+                        size: q.size,
+                        path: store.absolute(&saved),
+                    }),
+                    Err(err) => return error(StatusCode::INTERNAL_SERVER_ERROR, &err.to_string()),
                 }
             }
             Json(ProgressBody { offset, complete }).into_response()
@@ -128,6 +167,9 @@ enum WriteOutcome {
     LongerThanDeclared,
 }
 
+/// Bytes between progress events while a chunk is still arriving.
+const PROGRESS_STEP: u64 = 1024 * 1024;
+
 async fn write_chunk(
     store: &FsStore,
     path: &SafeRelPath,
@@ -135,6 +177,7 @@ async fn write_chunk(
     offset: u64,
     len: u64,
     body: Body,
+    progress: &impl Fn(u64),
 ) -> std::io::Result<WriteOutcome> {
     let mut file = store.open_part(path, size, offset).await?;
     let mut written = 0u64;
@@ -146,7 +189,11 @@ async fn write_chunk(
             return Ok(WriteOutcome::LongerThanDeclared);
         }
         file.write_all(&bytes).await?;
+        let before = written;
         written += bytes.len() as u64;
+        if before / PROGRESS_STEP != written / PROGRESS_STEP && written < len {
+            progress(offset + written);
+        }
     }
     file.flush().await?;
     Ok(WriteOutcome::Written(offset + written))
