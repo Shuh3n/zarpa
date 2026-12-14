@@ -2,6 +2,8 @@ import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { Button, Card } from "../../ui";
 import { transition } from "../../ui/motion";
+import { describeError } from "../../i18n/errors";
+import { useI18n, type LangPref } from "../../i18n/I18n";
 import type { Settings } from "./settings";
 import "./SettingsScreen.css";
 
@@ -17,10 +19,11 @@ const validPort = (port: number) => Number.isInteger(port) && port >= 1024 && po
 
 /** Presentational form. Remount it (with a `key`) to reset it to new saved settings. */
 export function SettingsScreen({ settings, onPickFolder, onSave }: SettingsScreenProps) {
+  const { t, pref, setPref } = useI18n();
   const [dest, setDest] = useState(settings.dest);
   const [portText, setPortText] = useState(String(settings.port));
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
 
   const port = Number(portText);
   const portOk = validPort(port);
@@ -37,7 +40,7 @@ export function SettingsScreen({ settings, onPickFolder, onSave }: SettingsScree
     try {
       await onSave({ dest, port });
     } catch (err) {
-      setError(String(err));
+      setError(err);
     } finally {
       setSaving(false);
     }
@@ -46,30 +49,24 @@ export function SettingsScreen({ settings, onPickFolder, onSave }: SettingsScree
   return (
     <main className="page">
       <header className="page__header">
-        <h1 className="page__title">Settings</h1>
+        <h1 className="page__title">{t("settingsTitle")}</h1>
       </header>
 
-      <Card
-        title="Save received files to"
-        subtitle="New uploads go here. Files already saved stay put."
-      >
+      <Card title={t("settingsFolder")} subtitle={t("settingsFolderHint")}>
         <div className="setting">
           <code className="setting__path">{dest}</code>
           <Button variant="ghost" size="sm" onClick={() => void pick()}>
-            Change folder
+            {t("settingsChangeFolder")}
           </Button>
         </div>
       </Card>
 
-      <Card
-        title="Port"
-        subtitle="Phones open http://<this PC>:<port>. Change it if 8000 is taken."
-      >
+      <Card title={t("settingsPort")} subtitle={t("settingsPortHint")}>
         <div className="setting">
           <input
             id="port"
             className="setting__input"
-            aria-label="Port"
+            aria-label={t("settingsPort")}
             type="number"
             inputMode="numeric"
             min={1024}
@@ -78,12 +75,27 @@ export function SettingsScreen({ settings, onPickFolder, onSave }: SettingsScree
             onChange={(e) => setPortText(e.target.value)}
             aria-invalid={!portOk}
           />
-          {!portOk && <span className="setting__hint">Use a port from 1024 to 65535.</span>}
+          {!portOk && <span className="setting__hint">{t("settingsPortInvalid")}</span>}
+        </div>
+      </Card>
+
+      <Card title={t("settingsLanguage")} subtitle={t("settingsLanguageHint")}>
+        <div className="setting">
+          <select
+            className="setting__input setting__select"
+            aria-label={t("settingsLanguage")}
+            value={pref}
+            onChange={(e) => setPref(e.target.value as LangPref)}
+          >
+            <option value="system">{t("languageSystem")}</option>
+            <option value="en">English</option>
+            <option value="es">Español</option>
+          </select>
         </div>
       </Card>
 
       <AnimatePresence initial={false}>
-        {error && (
+        {error !== null && (
           <motion.p
             className="setting__error"
             role="alert"
@@ -92,15 +104,15 @@ export function SettingsScreen({ settings, onPickFolder, onSave }: SettingsScree
             exit={{ opacity: 0 }}
             transition={transition.base}
           >
-            {error}
+            {describeError(t, error)}
           </motion.p>
         )}
       </AnimatePresence>
 
       <div className="setting__actions">
-        <span className="setting__note">Saving restarts the receiver.</span>
+        <span className="setting__note">{t("settingsRestartNote")}</span>
         <Button disabled={!changed || !portOk || saving} onClick={() => void save()}>
-          {saving ? "Saving…" : "Save"}
+          {saving ? t("settingsSaving") : t("settingsSave")}
         </Button>
       </div>
     </main>

@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import type { AppError } from "../../i18n/errors";
 import { useCallback, useEffect, useState } from "react";
 
 export type AddressKind = "iphoneUsb" | "network";
@@ -12,7 +13,7 @@ export interface Address {
 export interface ServerInfo {
   port: number;
   dest: string;
-  error: string | null;
+  error: AppError | null;
   addresses: Address[];
 }
 

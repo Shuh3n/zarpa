@@ -10,26 +10,22 @@ import { useServerInfo } from "./features/receive/serverInfo";
 import { useTransfers, type TransferEvent } from "./features/receive/transfers";
 import { pickFolder, useSettings, type Settings } from "./features/settings/settings";
 import { SettingsScreen } from "./features/settings/SettingsScreen";
+import { I18nProvider, useI18n } from "./i18n/I18n";
 import { formatBytes } from "./lib/format";
 import { Screen, ToastProvider, useToast } from "./ui";
 
 type ScreenKey = "receive" | "history" | "settings" | "gallery";
-
-const NAV: NavItem<ScreenKey>[] = [
-  { key: "receive", label: "Receive" },
-  { key: "history", label: "History" },
-  { key: "settings", label: "Settings" },
-  ...(import.meta.env.DEV ? [{ key: "gallery" as const, label: "Design" }] : []),
-];
 
 const qrSvg = (text: string) => invoke<string>("qr_svg", { text });
 const showFile = (path: string) => void revealItemInDir(path);
 
 export default function App() {
   return (
-    <ToastProvider>
-      <Screens />
-    </ToastProvider>
+    <I18nProvider>
+      <ToastProvider>
+        <Screens />
+      </ToastProvider>
+    </I18nProvider>
   );
 }
 
@@ -37,6 +33,13 @@ export default function App() {
 function Screens() {
   const [screen, setScreen] = useState<ScreenKey>("receive");
   const toast = useToast();
+  const { t } = useI18n();
+  const nav: NavItem<ScreenKey>[] = [
+    { key: "receive", label: t("navReceive") },
+    { key: "history", label: t("navHistory") },
+    { key: "settings", label: t("navSettings") },
+    ...(import.meta.env.DEV ? [{ key: "gallery" as const, label: t("navDesign") }] : []),
+  ];
   const { info, refresh } = useServerInfo();
   const { entries, clear } = useHistory();
   const { settings, save } = useSettings();
@@ -45,24 +48,28 @@ function Screens() {
     (event: TransferEvent) => {
       if (event.type === "completed") {
         toast({
-          title: `Received ${event.name}`,
+          title: t("toastReceived", { name: event.name }),
           description: formatBytes(event.size),
           tone: "success",
         });
       }
     },
-    [toast],
+    [toast, t],
   );
   const { transfers, clearFinished } = useTransfers(onTransfer);
 
   const saveSettings = async (next: Settings) => {
     await save(next);
     refresh();
-    toast({ title: "Settings saved", description: "The receiver restarted.", tone: "success" });
+    toast({
+      title: t("toastSettingsSaved"),
+      description: t("toastReceiverRestarted"),
+      tone: "success",
+    });
   };
 
   return (
-    <AppShell items={NAV} active={screen} onNavigate={setScreen}>
+    <AppShell items={nav} active={screen} onNavigate={setScreen}>
       <Screen screenKey={screen}>
         {screen === "receive" && (
           <ReceivePanel

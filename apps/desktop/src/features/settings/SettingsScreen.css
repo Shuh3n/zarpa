@@ -58,3 +58,9 @@
   color: var(--c-muted);
   font-size: 13px;
 }
+
+.setting__select {
+  width: 180px;
+  font-family: var(--font-ui);
+  cursor: pointer;
+}

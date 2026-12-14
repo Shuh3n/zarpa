@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::error::AppError;
 use crate::json_file;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -17,13 +18,12 @@ pub struct Settings {
 }
 
 impl Settings {
-    /// Error messages are shown to the user as they are.
-    pub fn validate(&self) -> Result<(), String> {
+    pub fn validate(&self) -> Result<(), AppError> {
         if self.port < 1024 {
-            return Err("Port must be between 1024 and 65535.".into());
+            return Err(AppError::PortRange);
         }
         if !self.dest.is_absolute() {
-            return Err("Choose a full folder path.".into());
+            return Err(AppError::RelativeFolder);
         }
         Ok(())
     }
@@ -90,17 +90,11 @@ mod tests {
             port: 80,
             ..sample(dir.path())
         };
-        assert_eq!(
-            low.validate(),
-            Err("Port must be between 1024 and 65535.".to_string())
-        );
+        assert_eq!(low.validate(), Err(AppError::PortRange));
         let relative = Settings {
             dest: PathBuf::from("Zarpa"),
             ..sample(dir.path())
         };
-        assert_eq!(
-            relative.validate(),
-            Err("Choose a full folder path.".to_string())
-        );
+        assert_eq!(relative.validate(), Err(AppError::RelativeFolder));
     }
 }

@@ -280,6 +280,7 @@ async fn phone_page_is_served() {
     let html = String::from_utf8_lossy(&html);
     assert!(html.contains("Zarpa"));
     assert!(html.contains("/api/chunk"));
+    assert!(html.contains("Enviar a este PC"), "has the Spanish texts");
 }
 
 #[tokio::test]

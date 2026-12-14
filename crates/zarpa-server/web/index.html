@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <meta name="theme-color" content="#0b0d12" />
-    <title>Zarpa · Send to this PC</title>
+    <title>Zarpa</title>
     <link rel="stylesheet" href="/tokens.css" />
     <style>
       * {
@@ -187,20 +187,71 @@
         <path d="M206 360l94-94" stroke="#12151c" stroke-width="38" stroke-linecap="square" />
         <path d="M244 240h84v84z" fill="#12151c" />
       </svg>
-      <h1>Send to this PC</h1>
+      <h1 data-i18n="title">Send to this PC</h1>
     </header>
-    <p class="hint">Keep this page open (and the phone unlocked) until everything finishes.</p>
+    <p class="hint" data-i18n="hint">
+      Keep this page open (and the phone unlocked) until everything finishes.
+    </p>
     <div class="btns">
-      <label class="btn">Choose files<input id="f" type="file" multiple /></label>
+      <label class="btn"
+        ><span data-i18n="files">Choose files</span><input id="f" type="file" multiple
+      /></label>
       <label class="btn alt" id="dirbtn"
-        >Choose folder<input id="d" type="file" webkitdirectory multiple
+        ><span data-i18n="folder">Choose folder</span
+        ><input id="d" type="file" webkitdirectory multiple
       /></label>
     </div>
-    <div id="drop">or drag &amp; drop files and folders here</div>
+    <div id="drop" data-i18n="drop">or drag &amp; drop files and folders here</div>
     <div id="total" aria-live="polite"></div>
     <div id="list"></div>
     <script>
       const $ = (s) => document.querySelector(s);
+
+      const TEXTS = {
+        en: {
+          title: "Send to this PC",
+          hint: "Keep this page open (and the phone unlocked) until everything finishes.",
+          files: "Choose files",
+          folder: "Choose folder",
+          drop: "or drag & drop files and folders here",
+          waiting: "waiting",
+          summary: "{n} files, {size}",
+          progress: "{done}/{n} done, {ok} ok",
+          failedCount: ", {n} failed",
+          skipped: "already on PC, skipped",
+          done: "done · {size}",
+          rejected: "rejected by the PC",
+          gaveUp: "gave up: {why}",
+          retrying: "connection lost, retrying… (reconnect cable / hotspot)",
+        },
+        es: {
+          title: "Enviar a este PC",
+          hint: "Mantén esta página abierta (y el teléfono desbloqueado) hasta que termine todo.",
+          files: "Elegir archivos",
+          folder: "Elegir carpeta",
+          drop: "o arrastra aquí archivos y carpetas",
+          waiting: "en espera",
+          summary: "{n} archivos, {size}",
+          progress: "{done}/{n} listos, {ok} bien",
+          failedCount: ", {n} con error",
+          skipped: "ya estaba en el PC, se omitió",
+          done: "listo · {size}",
+          rejected: "el PC lo rechazó",
+          gaveUp: "se abandonó: {why}",
+          retrying:
+            "se perdió la conexión, reintentando… (vuelve a conectar el cable o el punto de acceso)",
+        },
+      };
+      // `?lang=es` or `?lang=en` overrides the browser language.
+      const wanted = new URLSearchParams(location.search).get("lang") || navigator.language || "en";
+      const LANG = wanted.toLowerCase().startsWith("es") ? "es" : "en";
+      const T = (key, vars = {}) =>
+        TEXTS[LANG][key].replace(/\{(\w+)\}/g, (all, k) => (k in vars ? vars[k] : all));
+      document.documentElement.lang = LANG;
+      document.title = "Zarpa · " + T("title");
+      document
+        .querySelectorAll("[data-i18n]")
+        .forEach((el) => (el.textContent = T(el.dataset.i18n)));
       const fmt = (b) => (b > 1e9 ? (b / 1e9).toFixed(2) + " GB" : (b / 1e6).toFixed(1) + " MB");
       const CHUNK = 8 * 1024 * 1024;
       const MAX_WAIT_MS = 15 * 60 * 1000;
@@ -263,13 +314,14 @@
           ok = 0,
           failed = 0;
         const totalBytes = files.reduce((a, f) => a + f.size, 0);
-        $("#total").textContent = files.length + " files, " + fmt(totalBytes);
+        $("#total").textContent = T("summary", { n: files.length, size: fmt(totalBytes) });
         for (const f of files) {
           const row = document.createElement("div");
           row.className = "row";
           row.innerHTML =
-            '<div class="name"></div><div class="bar"><div class="fill"></div></div><div class="meta">waiting</div>';
+            '<div class="name"></div><div class="bar"><div class="fill"></div></div><div class="meta"></div>';
           row.querySelector(".name").textContent = f._path;
+          row.querySelector(".meta").textContent = T("waiting");
           $("#list").appendChild(row);
           f._row = row;
         }
@@ -277,13 +329,8 @@
           (await sendWithRetry(f, f._row)) ? ok++ : failed++;
           done++;
           $("#total").textContent =
-            done +
-            "/" +
-            files.length +
-            " done, " +
-            ok +
-            " ok" +
-            (failed ? ", " + failed + " failed" : "");
+            T("progress", { done, n: files.length, ok }) +
+            (failed ? T("failedCount", { n: failed }) : "");
         }
       }
 
@@ -312,8 +359,8 @@
                 row,
                 100,
                 startOffset >= f.size && f.size > 0
-                  ? "already on PC, skipped"
-                  : "done · " + fmt(f.size),
+                  ? T("skipped")
+                  : T("done", { size: fmt(f.size) }),
               );
               return true;
             }
@@ -323,7 +370,7 @@
               body: f.slice(state.offset, end),
             });
             if (r.status === 400 || r.status === 413)
-              throw Object.assign(new Error("rejected by the PC"), { fatal: true });
+              throw Object.assign(new Error(T("rejected")), { fatal: true });
             if (!r.ok && r.status !== 409) throw new Error("HTTP " + r.status);
             state = await r.json();
             lastOk = Date.now();
@@ -344,12 +391,11 @@
             if (err.fatal || Date.now() - lastOk > MAX_WAIT_MS) {
               row.classList.remove("retry");
               row.classList.add("err");
-              setRow(row, 100, "gave up: " + err.message);
+              setRow(row, 100, T("gaveUp", { why: err.message }));
               return false;
             }
             row.classList.add("retry");
-            row.querySelector(".meta").textContent =
-              "connection lost, retrying… (reconnect cable / hotspot)";
+            row.querySelector(".meta").textContent = T("retrying");
             await sleep(2000);
           }
         }
