@@ -268,6 +268,24 @@
         color: var(--c-muted);
         font-size: 12px;
       }
+      /* Opened from the PC's Send screen: only the files the PC offers. */
+      .view-downloads #target,
+      .view-downloads #target-hint,
+      .view-downloads .btns,
+      .view-downloads #drop,
+      .view-downloads #total,
+      .view-downloads #list {
+        display: none;
+      }
+      .view-downloads #downloads {
+        margin-top: 0;
+      }
+      #to-upload {
+        display: inline-block;
+        margin-top: 20px;
+        color: var(--c-signal);
+        font-size: 14px;
+      }
       #downloads {
         margin-top: 28px;
       }
@@ -381,7 +399,9 @@
       <div id="downloads" hidden>
         <h2 data-i18n="downloads">Downloads from the PC</h2>
         <div id="downloads-list"></div>
+        <p id="downloads-empty" class="hint" hidden></p>
       </div>
+      <a id="to-upload" href="/" hidden></a>
     </section>
     <script>
       const $ = (s) => document.querySelector(s);
@@ -415,6 +435,11 @@
           downloads: "Downloads from the PC",
           sendTo: "Send to another device",
           thisPc: "This PC",
+          viewTitle: "Files from this PC",
+          viewHint: "Tap a file to download it. The list updates on its own.",
+          viewPairHint: "Type the PIN shown on the PC (Zarpa, Send → PC to phone).",
+          viewEmpty: "No files yet. On the PC, add them in Send → PC to phone.",
+          toUpload: "Send files to this PC instead",
           relayNone:
             "To send to another phone, open this page on it and pair it with the same PC. The PC must ask for a PIN.",
           relayHow: "Pick a phone and the files wait for it in its “Downloads from the PC”.",
@@ -452,6 +477,11 @@
           downloads: "Descargas del PC",
           sendTo: "Enviar a otro dispositivo",
           thisPc: "Este PC",
+          viewTitle: "Archivos de este PC",
+          viewHint: "Toca un archivo para descargarlo. La lista se actualiza sola.",
+          viewPairHint: "Escribe el PIN que muestra el PC (Zarpa, Enviar → PC a teléfono).",
+          viewEmpty: "Todavía no hay archivos. En el PC, añádelos en Enviar → PC a teléfono.",
+          toUpload: "Mejor enviar archivos a este PC",
           relayNone:
             "Para enviar a otro teléfono, abre esta página en él y vincúlalo al mismo PC. El PC debe pedir PIN.",
           relayHow: "Elige un teléfono y los archivos lo esperan en sus “Descargas del PC”.",
@@ -469,13 +499,27 @@
       const T = (key, vars = {}) =>
         TEXTS[LANG][key].replace(/\{(\w+)\}/g, (all, k) => (k in vars ? vars[k] : all));
       document.documentElement.lang = LANG;
-      document.title = "Zarpa · " + T("title");
+      const params = new URLSearchParams(location.search);
+      /** `?view=downloads` (the QR on the PC's Send screen): only download what the PC offers. */
+      const VIEW_DOWNLOADS = params.get("view") === "downloads";
+      document.title = "Zarpa · " + T(VIEW_DOWNLOADS ? "viewTitle" : "title");
       document
         .querySelectorAll("[data-i18n]")
         .forEach((el) => (el.textContent = T(el.dataset.i18n)));
       document
         .querySelectorAll("[data-i18n-label]")
         .forEach((el) => el.setAttribute("aria-label", T(el.dataset.i18nLabel)));
+      if (VIEW_DOWNLOADS) {
+        document.body.classList.add("view-downloads");
+        $("h1").textContent = T("viewTitle");
+        $("header + .hint").textContent = T("viewHint");
+        $("#pair .hint").textContent = T("viewPairHint");
+        const toUpload = $("#to-upload");
+        params.delete("view");
+        toUpload.href = location.pathname + (params.size ? "?" + params : "");
+        toUpload.textContent = T("toUpload");
+        toUpload.hidden = false;
+      }
 
       /** Shows the PIN form, or the file pickers once this browser is paired. */
       function showPane(paired, message = "") {
@@ -578,7 +622,9 @@
               return a;
             }),
           );
-          $("#downloads").hidden = items.length === 0;
+          $("#downloads").hidden = items.length === 0 && !VIEW_DOWNLOADS;
+          $("#downloads-empty").hidden = items.length > 0;
+          $("#downloads-empty").textContent = T("viewEmpty");
         } catch {
           // Offline for now: the next tick tries again.
         }
