@@ -83,7 +83,8 @@ export const en = {
 
   // Send
   sendTitle: "Send",
-  sendToPc: "To another PC",
+  sendModesAria: "Ways to send",
+  sendModePc: "PC to PC",
   sendToPcHint: "Pick a PC on your network, or type its address.",
   sendSearching: "Looking for PCs on your network…",
   sendPeerAria: "Send to {name}",
@@ -114,10 +115,10 @@ export const en = {
   sendErrBadPin: "That PIN is wrong.",
   sendErrTooMany: "Too many wrong PINs. Try again in {seconds} s.",
   sendErrNetwork: "Could not reach the other PC ({detail}).",
-  sendPhonesTitle: "To your phone",
+  sendModePhone: "PC to phone",
   sendPhonesHint: "Offer files here, then download them on the phone.",
   sendPhonesStep1: "Add files, or drop them in the box below.",
-  sendPhonesStep2: "On the phone, open this PC's page: scan the QR code on the Receive screen.",
+  sendPhonesStep2: "Scan the QR code with the phone. No app needed.",
   sendPhonesStep3:
     "On the phone, tap the file under “Downloads from the PC”. It stays offered until you remove it here.",
   sendPhonesAdd: "Add files",
@@ -125,11 +126,14 @@ export const en = {
   sendPhonesDropFailed:
     "Some items could not be offered. Only files, not folders, can go to phones.",
   sendStepsAria: "How it works",
+  sendConnectTitle: "Connect the phone",
+  sendConnectHint:
+    "Scan it with the phone's camera to see the files this PC offers. The phone must be on the same network.",
   sendDropPcTitle: "Drop files to send them to the PC",
   sendDropPcHint: "Files and folders dropped here go straight to {name}.",
   sendDropPhonesTitle: "Drop files to offer them to phones",
   sendDropPhonesHint: "Every phone paired with this PC can download them.",
-  sendRelayTitle: "Phone to phone",
+  sendModeRelay: "Phone to phone",
   sendRelayHint: "This PC works as a bridge: one phone sends, the other downloads.",
   sendRelayStep1: "Both phones open this PC's page and pair with its PIN.",
   sendRelayStep2:
@@ -272,7 +276,8 @@ export const es: Messages = {
   homeSend: "Enviar",
   homeSendHint: "Envía archivos a otro PC u ofrécelos a tu teléfono.",
   sendTitle: "Enviar",
-  sendToPc: "A otro PC",
+  sendModesAria: "Formas de enviar",
+  sendModePc: "PC a PC",
   sendToPcHint: "Elige un PC de tu red o escribe su dirección.",
   sendSearching: "Buscando PCs en tu red…",
   sendPeerAria: "Enviar a {name}",
@@ -302,11 +307,10 @@ export const es: Messages = {
   sendErrBadPin: "Ese PIN no es correcto.",
   sendErrTooMany: "Demasiados PIN incorrectos. Inténtalo de nuevo en {seconds} s.",
   sendErrNetwork: "No se pudo conectar con el otro PC ({detail}).",
-  sendPhonesTitle: "A tu teléfono",
+  sendModePhone: "PC a teléfono",
   sendPhonesHint: "Ofrece archivos aquí y descárgalos en el teléfono.",
   sendPhonesStep1: "Añade archivos o suéltalos en el recuadro de abajo.",
-  sendPhonesStep2:
-    "En el teléfono, abre la página de este PC: escanea el código QR de la pantalla Recibir.",
+  sendPhonesStep2: "Escanea el código QR con el teléfono. No hace falta instalar nada.",
   sendPhonesStep3:
     "En el teléfono, toca el archivo en “Descargas del PC”. Sigue disponible hasta que lo quites aquí.",
   sendPhonesAdd: "Añadir archivos",
@@ -314,11 +318,14 @@ export const es: Messages = {
   sendPhonesDropFailed:
     "Algunos elementos no se pudieron ofrecer. A los teléfonos solo se ofrecen archivos, no carpetas.",
   sendStepsAria: "Cómo funciona",
+  sendConnectTitle: "Conecta el teléfono",
+  sendConnectHint:
+    "Escanéalo con la cámara del teléfono para ver los archivos que ofrece este PC. El teléfono debe estar en la misma red.",
   sendDropPcTitle: "Suelta archivos para enviarlos al PC",
   sendDropPcHint: "Los archivos y carpetas que sueltes aquí van directo a {name}.",
   sendDropPhonesTitle: "Suelta archivos para ofrecerlos a los teléfonos",
   sendDropPhonesHint: "Cualquier teléfono vinculado a este PC puede descargarlos.",
-  sendRelayTitle: "De teléfono a teléfono",
+  sendModeRelay: "Teléfono a teléfono",
   sendRelayHint: "Este PC hace de puente: un teléfono envía y el otro descarga.",
   sendRelayStep1: "Los dos teléfonos abren la página de este PC y se vinculan con su PIN.",
   sendRelayStep2:

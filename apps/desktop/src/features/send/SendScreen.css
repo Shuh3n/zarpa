@@ -261,3 +261,142 @@
 .send__chip .icon {
   color: var(--c-signal);
 }
+
+/* The three ways to send, as cards in the Send hue. The chosen one is lit; its panel follows. */
+.send-modes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+@media (max-width: 720px) {
+  .send-modes {
+    grid-template-columns: 1fr;
+  }
+}
+
+.send-mode {
+  --tone-rgb: 255 90 31;
+
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 18px;
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius-lg);
+  background: var(--c-surface);
+  color: var(--c-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color var(--dur-base) var(--ease-out),
+    background var(--dur-base) var(--ease-out),
+    box-shadow var(--dur-base) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
+}
+
+.send-mode:hover {
+  border-color: rgb(var(--tone-rgb) / 0.45);
+  transform: translateY(-2px);
+}
+
+.send-mode:focus-visible {
+  outline: 2px solid var(--c-primary);
+  outline-offset: 2px;
+}
+
+.send-mode[aria-selected="true"] {
+  border-color: rgb(var(--tone-rgb) / 0.7);
+  background:
+    radial-gradient(120% 100% at 100% 0%, rgb(var(--tone-rgb) / 0.18), transparent 60%),
+    var(--c-surface);
+  box-shadow: 0 14px 32px -18px rgb(var(--tone-rgb) / 0.6);
+}
+
+.send-mode__route {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.send-mode__icon {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--c-surface-2);
+  color: var(--c-muted);
+  transition:
+    background var(--dur-base) var(--ease-out),
+    color var(--dur-base) var(--ease-out);
+}
+
+.send-mode[aria-selected="true"] .send-mode__icon {
+  background: rgb(var(--tone-rgb) / 0.16);
+  color: var(--c-primary);
+}
+
+.send-mode__arrow {
+  color: var(--c-muted);
+  font-weight: 700;
+}
+
+.send-mode__title {
+  font: 700 17px/1.2 var(--font-display);
+}
+
+.send-mode__hint {
+  color: var(--c-muted);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.send-panel {
+  padding: 18px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .send-mode:hover {
+    transform: none;
+  }
+}
+
+/* QR + PIN a phone uses to open the files this PC offers */
+.send-connect {
+  display: flex;
+  gap: 24px;
+  align-items: flex-start;
+  padding: 16px;
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius-md);
+  background: var(--c-bg);
+}
+
+.send-connect__text {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.send-connect__title {
+  font: 700 17px/1.2 var(--font-display);
+}
+
+.send-connect__url {
+  overflow-wrap: anywhere;
+  color: var(--c-signal);
+  font: 600 14px var(--font-mono);
+}
+
+@media (max-width: 640px) {
+  .send-connect {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}

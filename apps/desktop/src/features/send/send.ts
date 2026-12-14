@@ -208,6 +208,13 @@ export function useSendJobs() {
 }
 
 /** Files the user picked, or null if they cancelled. */
+/** The phone page in its "files from this PC" view: downloads only, no upload controls. */
+export function downloadsUrl(url: string): string {
+  const u = new URL(url);
+  u.searchParams.set("view", "downloads");
+  return u.toString();
+}
+
 /** Files dragged from the system over the window, in CSS pixels from its top-left corner. */
 export type FileDropEvent =
   | { type: "over"; x: number; y: number }

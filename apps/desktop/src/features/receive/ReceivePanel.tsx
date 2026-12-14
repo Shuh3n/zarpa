@@ -348,7 +348,7 @@ function CopyButton({
 const RING_RADIUS = 15;
 const RING_LENGTH = 2 * Math.PI * RING_RADIUS;
 
-function PinBadge({
+export function PinBadge({
   pin,
   issuedAt,
   onRenew,
@@ -430,7 +430,7 @@ function useNow(ticking: boolean): number {
   return now;
 }
 
-function QrCode({ url, qrSvg }: { url: string; qrSvg: ReceivePanelProps["qrSvg"] }) {
+export function QrCode({ url, qrSvg }: { url: string; qrSvg: ReceivePanelProps["qrSvg"] }) {
   const { t } = useI18n();
   const [svg, setSvg] = useState<{ url: string; markup: string } | null>(null);
 

@@ -61,8 +61,9 @@ function Screens() {
   const { access, pinIssuedAt, renewPin, revoke, setReceiving } = useAccess();
   const receiving = access?.receiving ?? false;
   const pin = access?.requirePin ? access.pin : null;
-  // The PIN only rotates while this PC is receiving and asks for one.
-  usePinRotation(pinIssuedAt, receiving && pin !== null, renewPin);
+  // The PIN rotates while it can be on screen: receiving, or the Send screen (its QR for phones).
+  const pinShown = pin !== null && (receiving || screen === "send");
+  usePinRotation(pinIssuedAt, pinShown, renewPin);
   const { requests, answer } = useIncomingRequests();
   const peers = usePeers();
   const outbox = useOutbox();
@@ -194,6 +195,11 @@ function Screens() {
             requirePin={access?.requirePin ?? true}
             onOpenSettings={() => setScreen("settings")}
             subscribeFileDrop={subscribeFileDrop}
+            connectUrl={info?.addresses[0]?.url ?? null}
+            pin={pin}
+            pinIssuedAt={pinShown ? pinIssuedAt : null}
+            onRenewPin={renewPin}
+            qrSvg={qrSvg}
             onBack={() => setScreen("home")}
           />
         )}
