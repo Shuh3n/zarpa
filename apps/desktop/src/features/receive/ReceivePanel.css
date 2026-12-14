@@ -3,10 +3,9 @@
   flex-direction: column;
   gap: 28px;
   max-width: 720px;
-  height: 100%;
+  min-height: 100%;
   margin: 0 auto;
   padding: 40px 32px;
-  overflow-y: auto;
 }
 
 .receive__header {
@@ -88,25 +87,7 @@
   white-space: nowrap;
 }
 
-.address {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 16px 18px;
-  border: 1px solid var(--c-border);
-  border-radius: var(--radius-md);
-  background: var(--c-surface);
-  transition: border-color var(--dur-fast) var(--ease-out);
-}
-
-.address:hover {
-  border-color: var(--c-surface-2);
-}
-
 .address__kind {
-  display: block;
-  font-size: 12px;
   color: var(--c-muted);
 }
 
@@ -118,41 +99,4 @@
   font-family: var(--font-mono);
   font-size: 20px;
   font-weight: 600;
-}
-
-.btn {
-  min-width: 84px;
-  padding: 10px 16px;
-  border: 0;
-  border-radius: var(--radius-sm);
-  font: inherit;
-  font-weight: 700;
-  cursor: pointer;
-  transition:
-    background-color var(--dur-fast) var(--ease-out),
-    box-shadow var(--dur-fast) var(--ease-out),
-    transform var(--dur-fast) var(--ease-out);
-}
-
-.btn:active {
-  transform: scale(0.97);
-}
-
-.btn--primary {
-  background: var(--c-primary);
-  color: var(--c-on-primary);
-}
-
-.btn--primary:hover {
-  background: var(--c-primary-hover);
-  box-shadow: 0 8px 24px -8px rgb(255 90 31 / 0.55);
-}
-
-.btn--ghost {
-  background: var(--c-surface-2);
-  color: var(--c-text);
-}
-
-.btn--ghost:hover {
-  background: var(--c-border);
 }

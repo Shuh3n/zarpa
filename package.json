@@ -8,6 +8,7 @@
     "dev": "npm run tauri dev -w apps/desktop",
     "lint": "npm run lint -w apps/desktop",
     "typecheck": "npm run typecheck -w apps/desktop",
+    "test": "npm run test -w apps/desktop",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
   },
