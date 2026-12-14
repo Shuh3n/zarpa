@@ -307,3 +307,161 @@
   height: 100%;
   overflow-y: auto;
 }
+
+/* Icon */
+.icon {
+  flex: none;
+}
+
+/* Select: a styled dropdown that replaces the native one everywhere */
+.select {
+  position: relative;
+  display: inline-block;
+  min-width: 180px;
+}
+
+.select__trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px 8px 12px;
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius-sm);
+  background: var(--c-bg);
+  color: var(--c-text);
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out);
+}
+
+.select__trigger:hover {
+  background: var(--c-surface-2);
+}
+
+.select__trigger[aria-expanded="true"] {
+  border-color: var(--c-signal);
+}
+
+.select__chevron {
+  display: inline-grid;
+  color: var(--c-muted);
+}
+
+.select__list {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 6px);
+  right: 0;
+  left: 0;
+  margin: 0;
+  padding: 4px;
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius-md);
+  background: var(--c-surface-2);
+  box-shadow: var(--shadow-pop);
+  list-style: none;
+  transform-origin: top center;
+}
+
+.select__option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+
+.select__option--active {
+  background: var(--c-border);
+}
+
+.select__option[aria-selected="true"] {
+  font-weight: 700;
+}
+
+.select__check {
+  color: var(--c-signal);
+}
+
+/* Checkbox: native input kept for behavior, drawn as an animated box */
+.checkbox {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.checkbox__input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  opacity: 0;
+}
+
+.checkbox__box {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 2px solid var(--c-border);
+  border-radius: 6px;
+  background: var(--c-bg);
+  color: var(--c-on-primary);
+  transition:
+    background-color var(--dur-base) var(--ease-out),
+    border-color var(--dur-base) var(--ease-out),
+    box-shadow var(--dur-base) var(--ease-out);
+}
+
+.checkbox__box svg {
+  width: 14px;
+  height: 14px;
+}
+
+.checkbox:hover .checkbox__box {
+  border-color: var(--c-muted);
+}
+
+.checkbox__input:checked + .checkbox__box {
+  border-color: var(--c-primary);
+  background: var(--c-primary);
+  box-shadow: 0 4px 12px -4px rgb(255 90 31 / 0.6);
+}
+
+.checkbox__input:focus-visible + .checkbox__box {
+  outline: 2px solid var(--c-signal);
+  outline-offset: 2px;
+}
+
+.checkbox__input:disabled + .checkbox__box,
+.checkbox__input:disabled ~ .checkbox__label {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* Card icon tile */
+.card__icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: rgb(34 211 238 / 0.1);
+  color: var(--c-signal);
+}

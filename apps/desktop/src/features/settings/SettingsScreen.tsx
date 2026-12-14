@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
-import { Button, Card, Modal } from "../../ui";
+import { Button, Card, Checkbox, Icon, Modal, Select } from "../../ui";
 import { formatDateTime } from "../../lib/format";
 import { transition } from "../../ui/motion";
 import { describeError } from "../../i18n/errors";
@@ -72,7 +72,7 @@ export function SettingsScreen({
         <h1 className="page__title">{t("settingsTitle")}</h1>
       </header>
 
-      <Card title={t("settingsFolder")} subtitle={t("settingsFolderHint")}>
+      <Card icon="folder" title={t("settingsFolder")} subtitle={t("settingsFolderHint")}>
         <div className="setting">
           <code className="setting__path">{dest}</code>
           <Button variant="ghost" size="sm" onClick={() => void pick()}>
@@ -81,7 +81,7 @@ export function SettingsScreen({
         </div>
       </Card>
 
-      <Card title={t("settingsPort")} subtitle={t("settingsPortHint")}>
+      <Card icon="plug" title={t("settingsPort")} subtitle={t("settingsPortHint")}>
         <div className="setting">
           <input
             id="port"
@@ -99,25 +99,15 @@ export function SettingsScreen({
         </div>
       </Card>
 
-      <Card title={t("settingsRequirePin")} subtitle={t("settingsRequirePinHint")}>
-        <label className="setting setting__toggle">
-          <input
-            type="checkbox"
-            checked={requirePin}
-            onChange={(e) => setRequirePin(e.target.checked)}
-          />
-          <span>{t("settingsRequirePin")}</span>
-        </label>
+      <Card icon="lock" title={t("settingsRequirePin")} subtitle={t("settingsRequirePinHint")}>
+        <Checkbox label={t("settingsRequirePin")} checked={requirePin} onChange={setRequirePin} />
       </Card>
 
-      <Card title={t("settingsAsk")} subtitle={t("settingsAskHint")}>
-        <label className="setting setting__toggle">
-          <input type="checkbox" checked={ask} onChange={(e) => setAsk(e.target.checked)} />
-          <span>{t("settingsAsk")}</span>
-        </label>
+      <Card icon="hand" title={t("settingsAsk")} subtitle={t("settingsAskHint")}>
+        <Checkbox label={t("settingsAsk")} checked={ask} onChange={setAsk} />
       </Card>
 
-      <Card title={t("devicesTitle")} subtitle={t("devicesHint")}>
+      <Card icon="devices" title={t("devicesTitle")} subtitle={t("devicesHint")}>
         {devices.length === 0 ? (
           <p className="setting__note">{t("devicesEmpty")}</p>
         ) : (
@@ -133,7 +123,8 @@ export function SettingsScreen({
                   exit={{ opacity: 0, height: 0 }}
                   transition={transition.base}
                 >
-                  <div>
+                  <Icon name="devices" size={18} className="devices__icon" />
+                  <div className="devices__text">
                     <span className="devices__name">{device.name}</span>
                     <span className="setting__note">
                       {t("devicePairedOn", { date: formatDateTime(device.pairedAt, lang) })}
@@ -154,18 +145,18 @@ export function SettingsScreen({
         )}
       </Card>
 
-      <Card title={t("settingsLanguage")} subtitle={t("settingsLanguageHint")}>
+      <Card icon="language" title={t("settingsLanguage")} subtitle={t("settingsLanguageHint")}>
         <div className="setting">
-          <select
-            className="setting__input setting__select"
-            aria-label={t("settingsLanguage")}
+          <Select<LangPref>
+            label={t("settingsLanguage")}
             value={pref}
-            onChange={(e) => setPref(e.target.value as LangPref)}
-          >
-            <option value="system">{t("languageSystem")}</option>
-            <option value="en">English</option>
-            <option value="es">Español</option>
-          </select>
+            onChange={setPref}
+            options={[
+              { value: "system", label: t("languageSystem") },
+              { value: "en", label: "English" },
+              { value: "es", label: "Español" },
+            ]}
+          />
         </div>
       </Card>
 

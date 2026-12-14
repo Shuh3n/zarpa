@@ -116,26 +116,53 @@
   color: var(--c-muted);
 }
 
+/* The dot sits in a 24px box and its ripple grows inside that box, so nothing around it can
+   clip the animation. */
 .send__pulse {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+}
+
+.send__pulse::before,
+.send__pulse::after {
+  position: absolute;
+  border-radius: 50%;
+  content: "";
+}
+
+.send__pulse::before {
+  z-index: 1;
   width: 10px;
   height: 10px;
-  border-radius: 50%;
   background: var(--c-signal);
-  animation: send-pulse 1.4s var(--ease-out) infinite;
+}
+
+.send__pulse::after {
+  width: 24px;
+  height: 24px;
+  border: 2px solid var(--c-signal);
+  animation: send-pulse 1.6s var(--ease-out) infinite;
 }
 
 @keyframes send-pulse {
   0% {
-    box-shadow: 0 0 0 0 rgb(56 189 248 / 0.5);
+    opacity: 0.7;
+    transform: scale(0.4);
   }
   100% {
-    box-shadow: 0 0 0 12px rgb(56 189 248 / 0);
+    opacity: 0;
+    transform: scale(1);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .send__pulse {
+  .send__pulse::after {
     animation: none;
+    opacity: 0.3;
   }
 }
 

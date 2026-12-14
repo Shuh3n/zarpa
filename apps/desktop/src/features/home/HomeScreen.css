@@ -90,7 +90,6 @@
   place-items: center;
   width: 60px;
   height: 60px;
-  margin-bottom: auto;
   border-radius: 18px;
   background: rgb(var(--tone-rgb) / 0.16);
   color: var(--tone);
@@ -107,7 +106,8 @@
 }
 
 .choice__foot {
-  margin-top: 8px;
+  margin-top: auto;
+  padding-top: 16px;
 }
 
 .home__status {

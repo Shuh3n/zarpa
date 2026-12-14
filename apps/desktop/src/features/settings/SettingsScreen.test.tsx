@@ -88,9 +88,10 @@ describe("SettingsScreen language", () => {
         />
       </I18nProvider>,
     );
-    await userEvent.selectOptions(screen.getByLabelText("Language"), "es");
+    await userEvent.click(screen.getByRole("combobox", { name: "Language" }));
+    await userEvent.click(screen.getByRole("option", { name: "Español" }));
     expect(screen.getByRole("heading", { name: "Ajustes" })).toBeInTheDocument();
-    expect(screen.getByLabelText("Idioma")).toHaveValue("es");
+    expect(screen.getByRole("combobox", { name: "Idioma" })).toHaveTextContent("Español");
   });
 });
 

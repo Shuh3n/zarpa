@@ -59,24 +59,6 @@
   font-size: 13px;
 }
 
-.setting__select {
-  width: 180px;
-  font-family: var(--font-ui);
-  cursor: pointer;
-}
-
-.setting__toggle {
-  gap: 10px;
-  cursor: pointer;
-}
-
-.setting__toggle input {
-  width: 18px;
-  height: 18px;
-  accent-color: var(--c-primary);
-  cursor: pointer;
-}
-
 .devices {
   display: grid;
   gap: 4px;
@@ -93,9 +75,15 @@
   overflow: hidden;
 }
 
-.devices__item > div {
+.devices__icon {
+  color: var(--c-muted);
+}
+
+.devices__text {
   display: grid;
+  flex: 1;
   gap: 2px;
+  min-width: 0;
 }
 
 .devices__name {
