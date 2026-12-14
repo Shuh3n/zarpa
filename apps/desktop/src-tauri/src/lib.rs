@@ -4,6 +4,8 @@ mod addresses;
 mod error;
 mod history;
 mod json_file;
+mod peers;
+mod send;
 mod server;
 mod settings;
 
@@ -14,10 +16,15 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 use tokio::sync::broadcast::error::RecvError;
-use zarpa_server::{Access, ApprovalEvent, Device, Events, IncomingRequest, TransferEvent};
+use zarpa_discovery::{Announcement, Discovery};
+use zarpa_server::{
+    Access, ApprovalEvent, Device, Events, IncomingRequest, Outbox, OutboxItem, TransferEvent,
+};
 
 use error::AppError;
 use history::{Entry, History};
+use peers::{PeerInfo, Target, TokenStore};
+use send::{Jobs, SendFailure};
 use settings::Settings;
 
 /// Default port for the phone page.
@@ -31,6 +38,12 @@ const HISTORY_EVENT: &str = "history-changed";
 const ACCESS_EVENT: &str = "access-changed";
 /// Tauri event with every [`ApprovalEvent`].
 const APPROVAL_EVENT: &str = "incoming-request";
+/// Tauri event sent after the outbox changes.
+const OUTBOX_EVENT: &str = "outbox-changed";
+/// Tauri event sent after the list of PCs on the network changes.
+const PEERS_EVENT: &str = "peers-changed";
+/// Name shown to other PCs when the system gives none.
+const FALLBACK_PC_NAME: &str = "Zarpa PC";
 
 struct AppState {
     settings_file: PathBuf,
@@ -42,6 +55,14 @@ struct AppState {
     history: Mutex<History>,
     /// Held across a whole restart so two restarts never interleave.
     running: tokio::sync::Mutex<Option<server::Running>>,
+    /// Files offered to phones. Shared with every server run, so a restart keeps them.
+    outbox: Outbox,
+    /// `None` when mDNS could not start (no network, for instance).
+    discovery: Mutex<Option<Discovery>>,
+    tokens: Mutex<TokenStore>,
+    jobs: Jobs,
+    /// This PC's name, for other PCs and for pairing.
+    pc_name: String,
 }
 
 impl AppState {
@@ -53,6 +74,9 @@ impl AppState {
     }
     fn history(&self) -> MutexGuard<'_, History> {
         self.history.lock().unwrap_or_else(|p| p.into_inner())
+    }
+    fn tokens(&self) -> MutexGuard<'_, TokenStore> {
+        self.tokens.lock().unwrap_or_else(|p| p.into_inner())
     }
 }
 
@@ -107,11 +131,13 @@ async fn save_settings(state: State<'_, AppState>, next: Settings) -> Result<Set
         next.port,
         state.events.clone(),
         state.access.clone(),
+        state.outbox.clone(),
     )
     .await
     {
         Ok(started) => {
             *running = Some(started);
+            announce_port(&state, next.port);
             *state.error() = None;
             *state.settings() = next.clone();
             store_settings(&state, &next);
@@ -124,6 +150,7 @@ async fn save_settings(state: State<'_, AppState>, next: Settings) -> Result<Set
                 previous.port,
                 state.events.clone(),
                 state.access.clone(),
+                state.outbox.clone(),
             )
             .await
             {
@@ -132,6 +159,14 @@ async fn save_settings(state: State<'_, AppState>, next: Settings) -> Result<Set
             }
             Err(err)
         }
+    }
+}
+
+/// Tells the other PCs which port this one listens on now.
+fn announce_port(state: &AppState, port: u16) {
+    let discovery = state.discovery.lock().unwrap_or_else(|p| p.into_inner());
+    if let Some(Err(err)) = discovery.as_ref().map(|d| d.update_port(port)) {
+        eprintln!("Zarpa could not update its announced port: {err}");
     }
 }
 
@@ -267,6 +302,122 @@ fn qr_svg(text: String) -> Result<String, AppError> {
     server::qr_svg(&text).map_err(|detail| AppError::Other { detail })
 }
 
+#[tauri::command]
+fn outbox_list(state: State<'_, AppState>) -> Vec<OutboxItem> {
+    state.outbox.list()
+}
+
+/// Offers each file to phones. Stops at the first one that cannot be read.
+#[tauri::command]
+fn outbox_add(state: State<'_, AppState>, paths: Vec<String>) -> Result<(), AppError> {
+    for path in paths {
+        state
+            .outbox
+            .add(PathBuf::from(path))
+            .map_err(|e| AppError::Other {
+                detail: e.to_string(),
+            })?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn outbox_remove(state: State<'_, AppState>, id: String) -> bool {
+    state.outbox.remove(&id)
+}
+
+/// Tells the window whenever the outbox changes.
+fn watch_outbox(app: AppHandle, outbox: &Outbox) {
+    let mut changes = outbox.changes();
+    tauri::async_runtime::spawn(async move {
+        while changes.changed().await.is_ok() {
+            let _ = app.emit(OUTBOX_EVENT, ());
+        }
+    });
+}
+
+#[tauri::command]
+fn peers_list(state: State<'_, AppState>) -> Vec<PeerInfo> {
+    let discovery = state.discovery.lock().unwrap_or_else(|p| p.into_inner());
+    discovery
+        .as_ref()
+        .map(|d| d.peers().iter().map(PeerInfo::from).collect())
+        .unwrap_or_default()
+}
+
+/// Pairs with another PC using the PIN it shows, and remembers the token it gives.
+#[tauri::command]
+async fn pair_peer(
+    state: State<'_, AppState>,
+    target: Target,
+    pin: String,
+) -> Result<(), SendFailure> {
+    if !target.is_valid() {
+        return Err(SendFailure::Rejected {
+            detail: "invalid address".into(),
+        });
+    }
+    let token = zarpa_client::pair(&target.base_url(), pin.trim(), &state.pc_name)
+        .await
+        .map_err(|e| SendFailure::from(&e))?;
+    state
+        .tokens()
+        .set(&target, token)
+        .map_err(|e| SendFailure::Network {
+            detail: e.to_string(),
+        })
+}
+
+/// Starts sending files and folders to another PC. Progress comes as `send-progress` events.
+#[tauri::command]
+async fn send_to_peer(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    target: Target,
+    paths: Vec<String>,
+) -> Result<String, SendFailure> {
+    if !target.is_valid() {
+        return Err(SendFailure::Rejected {
+            detail: "invalid address".into(),
+        });
+    }
+    let files = send::plan(&paths).map_err(|e| SendFailure::Network {
+        detail: e.to_string(),
+    })?;
+    if files.is_empty() {
+        return Err(SendFailure::Rejected {
+            detail: "there are no files to send".into(),
+        });
+    }
+    let token = state.tokens().get(&target).ok_or(SendFailure::Unpaired)?;
+    let sender = zarpa_client::Sender::new(&target.base_url(), &token);
+    let (job_id, cancel) = state.jobs.create();
+    let id = job_id.clone();
+    tauri::async_runtime::spawn(async move {
+        let unpaired = send::run(app.clone(), id.clone(), sender, files, cancel).await;
+        let state = app.state::<AppState>();
+        if unpaired && let Err(err) = state.tokens().remove(&target) {
+            eprintln!("Zarpa could not forget a token: {err}");
+        }
+        state.jobs.finish(&id);
+    });
+    Ok(job_id)
+}
+
+#[tauri::command]
+fn cancel_send(state: State<'_, AppState>, job_id: String) -> bool {
+    state.jobs.cancel(&job_id)
+}
+
+/// The Windows computer name, so other PCs show something familiar.
+fn pc_name() -> String {
+    std::env::var("COMPUTERNAME")
+        .ok()
+        .map(|n| n.trim().to_string())
+        .filter(|n| !n.is_empty())
+        .unwrap_or_else(|| FALLBACK_PC_NAME.to_string())
+}
+
 fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -324,15 +475,33 @@ pub fn run() {
             apply_access(&access, &settings);
 
             let events = Events::new();
+            let outbox = Outbox::new();
             let started = tauri::async_runtime::block_on(server::start(
                 settings.dest.clone(),
                 settings.port,
                 events.clone(),
                 access.clone(),
+                outbox.clone(),
             ));
             let (running, error) = match started {
                 Ok(running) => (Some(running), None),
                 Err(err) => (None, Some(err)),
+            };
+            let pc_name = pc_name();
+            let announcement = Announcement {
+                id: peers::instance_id(&data_dir.join("instance.json")),
+                name: pc_name.clone(),
+                port: settings.port,
+            };
+            let handle = app.handle().clone();
+            let discovery = match Discovery::start(announcement, move || {
+                let _ = handle.emit(PEERS_EVENT, ());
+            }) {
+                Ok(discovery) => Some(discovery),
+                Err(err) => {
+                    eprintln!("Zarpa could not start discovery: {err}");
+                    None
+                }
             };
             // Managed before forwarding starts: the forwarder reads this state.
             app.manage(AppState {
@@ -343,7 +512,13 @@ pub fn run() {
                 error: Mutex::new(error),
                 history: Mutex::new(history),
                 running: tokio::sync::Mutex::new(running),
+                outbox: outbox.clone(),
+                discovery: Mutex::new(discovery),
+                tokens: Mutex::new(TokenStore::load(data_dir.join("peers.json"))),
+                jobs: Jobs::default(),
+                pc_name,
             });
+            watch_outbox(app.handle().clone(), &outbox);
             forward_events(app.handle().clone(), &events);
             watch_access(app.handle().clone(), &access, devices_file);
             forward_approvals(app.handle().clone(), &access);
@@ -360,7 +535,14 @@ pub fn run() {
             renew_pin,
             revoke_device,
             pending_requests,
-            answer_request
+            answer_request,
+            outbox_list,
+            outbox_add,
+            outbox_remove,
+            peers_list,
+            pair_peer,
+            send_to_peer,
+            cancel_send
         ])
         .run(tauri::generate_context!())
         .expect("error while running Zarpa");

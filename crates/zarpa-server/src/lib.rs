@@ -4,6 +4,7 @@ mod api;
 mod approval;
 mod auth;
 mod events;
+mod outbox;
 mod store;
 mod web;
 
@@ -17,6 +18,7 @@ use tokio::net::TcpListener;
 pub use approval::{ApprovalEvent, Approvals, IncomingRequest};
 pub use auth::{Access, Device};
 pub use events::{Events, TransferEvent};
+pub use outbox::{Outbox, OutboxItem};
 
 /// All routes, saving uploads under `dest`, open to anyone, with nobody listening to events.
 pub fn router(dest: PathBuf) -> Router {
@@ -30,7 +32,12 @@ pub fn router_with_events(dest: PathBuf, events: Events) -> Router {
 
 /// All routes, publishing progress to `events`, with uploads limited by `access`.
 pub fn router_with(dest: PathBuf, events: Events, access: Access) -> Router {
-    api::router(dest, events, access)
+    router_full(dest, events, access, Outbox::new())
+}
+
+/// All routes, also offering the files in `outbox` to paired devices.
+pub fn router_full(dest: PathBuf, events: Events, access: Access, outbox: Outbox) -> Router {
+    api::router(dest, events, access, outbox)
 }
 
 /// Serves `app` on `listener` until `shutdown` completes or the listener fails.

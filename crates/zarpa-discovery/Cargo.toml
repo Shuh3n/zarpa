@@ -8,6 +8,8 @@ repository.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+mdns-sd = "0.22.1"
+thiserror = "2.0.21"
 
 [lints]
 workspace = true

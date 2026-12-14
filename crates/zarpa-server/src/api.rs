@@ -19,6 +19,7 @@ use zarpa_core::transfer::{self, ChunkRejection, Progress};
 
 use crate::auth::{self, Access};
 use crate::events::{self, Events, TransferEvent};
+use crate::outbox::{self, Outbox};
 use crate::store::FsStore;
 use crate::web;
 
@@ -27,6 +28,13 @@ struct AppState {
     store: Arc<FsStore>,
     events: Events,
     access: Access,
+    outbox: Outbox,
+}
+
+impl FromRef<AppState> for Outbox {
+    fn from_ref(state: &AppState) -> Self {
+        state.outbox.clone()
+    }
 }
 
 impl FromRef<AppState> for Arc<FsStore> {
@@ -47,11 +55,12 @@ impl FromRef<AppState> for Events {
     }
 }
 
-pub fn router(dest: PathBuf, events: Events, access: Access) -> Router {
+pub fn router(dest: PathBuf, events: Events, access: Access, outbox: Outbox) -> Router {
     let state = AppState {
         store: Arc::new(FsStore::new(dest)),
         events,
         access,
+        outbox,
     };
     // Layers run outside in: the token check first, then "ask before receiving".
     let uploads = Router::new()
@@ -62,6 +71,8 @@ pub fn router(dest: PathBuf, events: Events, access: Access) -> Router {
             auth::require_approval,
         ))
         .route("/api/events", get(events::stream))
+        .route("/api/outbox", get(outbox::list))
+        .route("/api/outbox/{id}", get(outbox::download))
         .route_layer(middleware::from_fn_with_state(
             state.access.clone(),
             auth::require_token,
@@ -250,6 +261,6 @@ async fn drain(body: Body) {
     }
 }
 
-fn error(code: StatusCode, message: &str) -> Response {
+pub(crate) fn error(code: StatusCode, message: &str) -> Response {
     (code, Json(serde_json::json!({ "error": message }))).into_response()
 }
