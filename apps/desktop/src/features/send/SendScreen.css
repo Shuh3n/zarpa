@@ -16,7 +16,7 @@
   font-weight: 600;
 }
 
-.send__input {
+.send .send__input {
   width: 100%;
   box-sizing: border-box;
 }
@@ -175,4 +175,89 @@
 .send__jobs-header {
   display: flex;
   justify-content: flex-end;
+}
+
+.send__steps {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  counter-reset: step;
+  list-style: none;
+}
+
+.send__steps li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  color: var(--c-text);
+  font-size: 14px;
+  line-height: 1.45;
+  counter-increment: step;
+}
+
+.send__steps li::before {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--c-surface-2);
+  color: var(--c-signal);
+  font: 700 12px/1 var(--font-mono);
+  content: counter(step);
+}
+
+.send__callout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--c-warning);
+  border-radius: var(--radius-md);
+  background: rgb(251 191 36 / 0.08);
+  color: var(--c-text);
+  font-size: 14px;
+}
+
+.send__callout > span {
+  flex: 1;
+  min-width: 200px;
+}
+
+.send__callout .icon {
+  color: var(--c-warning);
+}
+
+.send__devices {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.send__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.send__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border: 1px solid var(--c-border);
+  border-radius: 999px;
+  background: var(--c-surface-2);
+  font-size: 13px;
+}
+
+.send__chip .icon {
+  color: var(--c-signal);
 }

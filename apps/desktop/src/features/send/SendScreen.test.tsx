@@ -1,9 +1,9 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "../../i18n/I18n";
 import { SendScreen, type SendScreenProps } from "./SendScreen";
-import type { Peer, SendJob } from "./send";
+import type { FileDropEvent, Peer, SendJob } from "./send";
 
 const peers: Peer[] = [
   { id: "p1", name: "SALA-PC", addresses: ["192.168.1.7", "fd00::2"], port: 8000 },
@@ -36,6 +36,10 @@ function setup(overrides: Partial<SendScreenProps> = {}) {
     onClearFinished: vi.fn(),
     onOutboxAdd: vi.fn(),
     onOutboxRemove: vi.fn(),
+    onOutboxDrop: vi.fn(),
+    devices: [],
+    requirePin: true,
+    onOpenSettings: vi.fn(),
     ...overrides,
   };
   render(
@@ -199,7 +203,7 @@ describe("SendScreen", () => {
     const props = setup({
       outbox: [{ id: "o1", name: "movie.mkv", size: 2048 }],
     });
-    expect(screen.getByText(/downloads section of the phone page/)).toBeInTheDocument();
+    expect(screen.getByText(/scan the QR code on the Receive screen/)).toBeInTheDocument();
     expect(screen.getByText("movie.mkv")).toBeInTheDocument();
     expect(screen.getByText("2.0 KB")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Add files" }));
@@ -215,13 +219,102 @@ describe("SendScreen", () => {
     expect(screen.getByText("2.0 KB · From Ana · For Luis")).toBeInTheDocument();
   });
 
+  it("shows the PIN as six boxes", async () => {
+    const onSend = vi.fn().mockRejectedValue({ kind: "unpaired" });
+    setup({ onSend });
+    await userEvent.click(screen.getByRole("button", { name: "Send to SALA-PC" }));
+    await userEvent.click(screen.getByRole("button", { name: "Choose files" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.querySelectorAll(".pin-input__cell")).toHaveLength(6);
+  });
+
+  describe("dropping files", () => {
+    let emit: (event: FileDropEvent) => void = () => {};
+    const subscribeFileDrop = (handler: (event: FileDropEvent) => void) => {
+      emit = handler;
+      return () => {};
+    };
+    const place = (name: string, top: number) => {
+      const zone = screen.getByRole("group", { name });
+      zone.getBoundingClientRect = () =>
+        ({ left: 0, right: 400, top, bottom: top + 100, width: 400, height: 100 }) as DOMRect;
+    };
+
+    it("sends files dropped on the PC zone to the selected PC", async () => {
+      const props = setup({ subscribeFileDrop });
+      place("Drop files to send them to the PC", 0);
+      place("Drop files to offer them to phones", 200);
+      await userEvent.click(screen.getByRole("button", { name: "Send to SALA-PC" }));
+      act(() => emit({ type: "over", x: 10, y: 50 }));
+      expect(
+        screen.getByRole("group", { name: "Drop files to send them to the PC" }),
+      ).toHaveAttribute("data-active", "true");
+      act(() => emit({ type: "drop", x: 10, y: 50, paths: ["C:\\pics"] }));
+      const target = { peerId: "p1", address: "192.168.1.7", port: 8000 };
+      await waitFor(() => expect(props.onSend).toHaveBeenCalledWith(target, ["C:\\pics"]));
+      expect(props.onOutboxDrop).not.toHaveBeenCalled();
+    });
+
+    it("says to pick a PC first when none is selected", () => {
+      const props = setup({ subscribeFileDrop });
+      place("Drop files to send them to the PC", 0);
+      act(() => emit({ type: "drop", x: 10, y: 50, paths: ["C:\\a.txt"] }));
+      expect(props.onSend).not.toHaveBeenCalled();
+      expect(screen.getByRole("alert")).toHaveTextContent("Pick a PC or type its address first.");
+    });
+
+    it("offers files dropped on the phone zone to phones", () => {
+      const props = setup({ subscribeFileDrop });
+      place("Drop files to send them to the PC", 0);
+      place("Drop files to offer them to phones", 200);
+      act(() => emit({ type: "drop", x: 10, y: 250, paths: ["C:\\a.txt"] }));
+      expect(props.onOutboxDrop).toHaveBeenCalledWith(["C:\\a.txt"]);
+      expect(props.onSend).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("phone to phone", () => {
+    const devices = [
+      { id: "d1", name: "Ana's phone", pairedAt: 1 },
+      { id: "d2", name: "Luis's phone", pairedAt: 2 },
+    ];
+
+    it("explains the bridge and lists the paired devices", () => {
+      setup({ devices });
+      expect(screen.getByText("Phone to phone")).toBeInTheDocument();
+      expect(
+        screen.getByText(/choose the other phone under “Send to another device”/),
+      ).toBeInTheDocument();
+      expect(screen.getByText("Paired devices (2)")).toBeInTheDocument();
+      expect(screen.getByText("Ana's phone")).toBeInTheDocument();
+      expect(screen.getByText("Luis's phone")).toBeInTheDocument();
+      expect(screen.queryByText(/Pair at least two phones/)).not.toBeInTheDocument();
+    });
+
+    it("says two phones are needed", () => {
+      setup({ devices: devices.slice(0, 1) });
+      expect(
+        screen.getByText("Pair at least two phones to send between them."),
+      ).toBeInTheDocument();
+    });
+
+    it("warns when the PIN is off and opens Settings", async () => {
+      const props = setup({ devices, requirePin: false });
+      expect(screen.getByText(/Turn on “Require PIN” in Settings/)).toBeInTheDocument();
+      expect(screen.queryByText("Paired devices (2)")).not.toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Open Settings" }));
+      expect(props.onOpenSettings).toHaveBeenCalled();
+    });
+  });
+
   it("speaks Spanish", () => {
     localStorage.setItem("zarpa.language", "es");
     try {
       setup({ peers: [] });
       expect(screen.getByText("Buscando PCs en tu red…")).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Elegir carpeta" })).toBeInTheDocument();
-      expect(screen.getByText("Para teléfonos")).toBeInTheDocument();
+      expect(screen.getByText("A tu teléfono")).toBeInTheDocument();
+      expect(screen.getByText("De teléfono a teléfono")).toBeInTheDocument();
     } finally {
       localStorage.removeItem("zarpa.language");
     }

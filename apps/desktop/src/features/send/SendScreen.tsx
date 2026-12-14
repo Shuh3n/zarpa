@@ -1,13 +1,25 @@
 import { AnimatePresence, motion } from "motion/react";
-import { useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useI18n, type Translate } from "../../i18n/I18n";
 import { formatBytes } from "../../lib/format";
-import { Button, Card, Modal, ProgressBar, ScreenHeader, type ProgressStatus } from "../../ui";
+import {
+  Button,
+  Card,
+  DropZone,
+  Icon,
+  Modal,
+  PinInput,
+  ProgressBar,
+  ScreenHeader,
+  type ProgressStatus,
+} from "../../ui";
+import type { PairedDevice } from "../settings/settings";
 import { transition } from "../../ui/motion";
 import {
   failureText,
   parseAddress,
   toFailure,
+  type FileDropEvent,
   type OutboxItem,
   type Peer,
   type SendFailure,
@@ -30,9 +42,26 @@ export interface SendScreenProps {
   onClearFinished: () => void;
   onOutboxAdd: () => void;
   onOutboxRemove: (id: string) => void;
+  /** Files dropped on the phones zone. */
+  onOutboxDrop: (paths: string[]) => void;
+  /** Devices paired with this PC: the phones that can send to each other through it. */
+  devices: PairedDevice[];
+  /** Whether this PC asks for a PIN; without it phones are anonymous and cannot relay. */
+  requirePin: boolean;
+  onOpenSettings: () => void;
+  /** Listens to files dragged onto the window; returns the function that stops listening. */
+  subscribeFileDrop?: (handler: (event: FileDropEvent) => void) => () => void;
   /** Back to the home screen. */
   onBack: () => void;
 }
+
+type Zone = "pc" | "phones";
+
+const inside = (el: HTMLElement | null, x: number, y: number) => {
+  if (!el) return false;
+  const r = el.getBoundingClientRect();
+  return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+};
 
 /** What the user asked to send, kept while the PIN window is open. */
 interface Pending {
@@ -60,6 +89,11 @@ export function SendScreen({
   onClearFinished,
   onOutboxAdd,
   onOutboxRemove,
+  onOutboxDrop,
+  devices,
+  requirePin,
+  onOpenSettings,
+  subscribeFileDrop,
   onBack,
 }: SendScreenProps) {
   const { t } = useI18n();
@@ -67,6 +101,10 @@ export function SendScreen({
   const [address, setAddress] = useState("");
   const [failure, setFailure] = useState<SendFailure | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
+  const [noTargetDrop, setNoTargetDrop] = useState(false);
+  const [dragOver, setDragOver] = useState<Zone | null>(null);
+  const pcZone = useRef<HTMLDivElement>(null);
+  const phonesZone = useRef<HTMLDivElement>(null);
 
   const selected = peers.find((p) => p.id === selectedId && p.addresses.length > 0);
   const typed = parseAddress(address);
@@ -100,6 +138,34 @@ export function SendScreen({
 
   const hasFinished = jobs.some((job) => job.state !== "running");
 
+  // The listener lives as long as the screen; it reads the latest target through this ref.
+  const onDropRef = useRef<(zone: Zone, paths: string[]) => void>(() => {});
+  useLayoutEffect(() => {
+    onDropRef.current = (zone, paths) => {
+      if (zone === "phones") {
+        onOutboxDrop(paths);
+      } else if (target) {
+        setNoTargetDrop(false);
+        void start({ target, name: targetName, paths });
+      } else {
+        setNoTargetDrop(true);
+      }
+    };
+  });
+
+  useEffect(() => {
+    if (!subscribeFileDrop) return;
+    const zoneAt = (x: number, y: number): Zone | null =>
+      inside(pcZone.current, x, y) ? "pc" : inside(phonesZone.current, x, y) ? "phones" : null;
+    return subscribeFileDrop((event) => {
+      if (event.type === "leave") return setDragOver(null);
+      const zone = zoneAt(event.x, event.y);
+      if (event.type === "over") return setDragOver(zone);
+      setDragOver(null);
+      if (zone && event.paths.length > 0) onDropRef.current(zone, event.paths);
+    });
+  }, [subscribeFileDrop]);
+
   return (
     <main className="page">
       <ScreenHeader
@@ -130,15 +196,25 @@ export function SendScreen({
           </label>
           {addressInvalid && <p className="setting__hint">{t("sendAddressInvalid")}</p>}
 
-          <div className="send__actions">
+          <DropZone
+            ref={pcZone}
+            title={t("sendDropPcTitle")}
+            hint={target ? t("sendDropPcHint", { name: targetName }) : t("sendNoTarget")}
+            active={dragOver === "pc"}
+            disabled={!target}
+          >
             <Button disabled={!target} onClick={() => void pick(onPickFiles)}>
               {t("sendChooseFiles")}
             </Button>
             <Button variant="ghost" disabled={!target} onClick={() => void pick(onPickFolder)}>
               {t("sendChooseFolder")}
             </Button>
-            {!target && !addressInvalid && <span className="send__note">{t("sendNoTarget")}</span>}
-          </div>
+          </DropZone>
+          {noTargetDrop && !target && (
+            <p role="alert" className="setting__hint">
+              {t("sendNoTarget")}
+            </p>
+          )}
 
           <AnimatePresence initial={false}>
             {failure && (
@@ -177,11 +253,21 @@ export function SendScreen({
 
       <Card title={t("sendPhonesTitle")} subtitle={t("sendPhonesHint")} expandable defaultExpanded>
         <div className="send">
-          <div className="send__actions">
+          <ol className="send__steps" aria-label={t("sendStepsAria")}>
+            <li>{t("sendPhonesStep1")}</li>
+            <li>{t("sendPhonesStep2")}</li>
+            <li>{t("sendPhonesStep3")}</li>
+          </ol>
+          <DropZone
+            ref={phonesZone}
+            title={t("sendDropPhonesTitle")}
+            hint={t("sendDropPhonesHint")}
+            active={dragOver === "phones"}
+          >
             <Button variant="ghost" onClick={onOutboxAdd}>
               {t("sendPhonesAdd")}
             </Button>
-          </div>
+          </DropZone>
           {outbox.length === 0 ? (
             <p className="send__note">{t("sendPhonesEmpty")}</p>
           ) : (
@@ -225,6 +311,8 @@ export function SendScreen({
         </div>
       </Card>
 
+      <RelayCard devices={devices} requirePin={requirePin} onOpenSettings={onOpenSettings} />
+
       <PinModal
         pending={pending}
         onClose={() => setPending(null)}
@@ -232,6 +320,54 @@ export function SendScreen({
         onPaired={(request) => start(request)}
       />
     </main>
+  );
+}
+
+/** How phone to phone works: this PC is the bridge, the sending phone picks the target. */
+function RelayCard({
+  devices,
+  requirePin,
+  onOpenSettings,
+}: {
+  devices: PairedDevice[];
+  requirePin: boolean;
+  onOpenSettings: () => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <Card title={t("sendRelayTitle")} subtitle={t("sendRelayHint")} expandable defaultExpanded>
+      <div className="send">
+        <ol className="send__steps" aria-label={t("sendStepsAria")}>
+          <li>{t("sendRelayStep1")}</li>
+          <li>{t("sendRelayStep2")}</li>
+          <li>{t("sendRelayStep3")}</li>
+        </ol>
+        {!requirePin ? (
+          <div className="send__callout" role="status">
+            <Icon name="lock" size={18} />
+            <span>{t("sendRelayPinOff")}</span>
+            <Button variant="ghost" size="sm" onClick={onOpenSettings}>
+              {t("sendRelayOpenSettings")}
+            </Button>
+          </div>
+        ) : (
+          <div className="send__devices">
+            <span className="send__label">{t("sendRelayDevices", { count: devices.length })}</span>
+            {devices.length > 0 && (
+              <ul className="send__chips">
+                {devices.map((d) => (
+                  <li key={d.id} className="send__chip">
+                    <Icon name="devices" size={16} />
+                    {d.name}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {devices.length < 2 && <p className="send__note">{t("sendRelayNeedTwo")}</p>}
+          </div>
+        )}
+      </div>
+    </Card>
   );
 }
 
@@ -310,7 +446,7 @@ function PinModal({
   };
 
   const submit = async () => {
-    if (!pending || pin.trim() === "" || busy) return;
+    if (!pending || pin.length < 6 || busy) return;
     setBusy(true);
     setError(null);
     try {
@@ -335,7 +471,7 @@ function PinModal({
           <Button variant="ghost" onClick={close}>
             {t("cancel")}
           </Button>
-          <Button disabled={pin.trim() === "" || busy} onClick={() => void submit()}>
+          <Button disabled={pin.length < 6 || busy} onClick={() => void submit()}>
             {t("sendPinConfirm")}
           </Button>
         </>
@@ -348,22 +484,13 @@ function PinModal({
           void submit();
         }}
       >
-        <label className="send__field">
-          <span className="send__label">{t("sendPinLabel")}</span>
-          <input
-            className="setting__input send__input"
-            value={pin}
-            inputMode="numeric"
-            autoComplete="off"
-            aria-invalid={error !== null}
-            onChange={(e) => setPin(e.target.value)}
-          />
-        </label>
-        {error && (
-          <p role="alert" className="setting__hint">
-            {failureText(t, error)}
-          </p>
-        )}
+        <PinInput
+          label={t("sendPinLabel")}
+          value={pin}
+          onChange={setPin}
+          autoFocus
+          error={error ? failureText(t, error) : undefined}
+        />
       </form>
     </Modal>
   );

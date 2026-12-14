@@ -12,6 +12,7 @@ import { ReceivePanel } from "./features/receive/ReceivePanel";
 import {
   pickFiles,
   pickFolderToSend,
+  subscribeFileDrop,
   useOutbox,
   usePeers,
   useSendJobs,
@@ -92,6 +93,15 @@ function Screens() {
       await outbox.add(paths);
     } catch (err) {
       console.warn("outbox_add failed", err);
+    }
+  };
+
+  const dropToOutbox = async (paths: string[]) => {
+    try {
+      await outbox.add(paths);
+    } catch (err) {
+      console.warn("outbox_add failed", err);
+      toast({ title: t("sendPhonesDropFailed"), tone: "warning" });
     }
   };
 
@@ -179,6 +189,11 @@ function Screens() {
             onClearFinished={sendJobs.clearFinished}
             onOutboxAdd={() => void addToOutbox()}
             onOutboxRemove={(id) => void outbox.remove(id)}
+            onOutboxDrop={(paths) => void dropToOutbox(paths)}
+            devices={access?.devices ?? []}
+            requirePin={access?.requirePin ?? true}
+            onOpenSettings={() => setScreen("settings")}
+            subscribeFileDrop={subscribeFileDrop}
             onBack={() => setScreen("home")}
           />
         )}
