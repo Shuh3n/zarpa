@@ -53,3 +53,8 @@ Branch: `feat/f7-release` (on top of `feat/f6-phone-relay`) · Delivery: ask-on-
   - R1-001 `release.yml:43-49`
   - R1-002 the signing key has an empty password (`f7-release.md:40`)
   - R4-001, R4-002 and R4-003 in `useUpdater.ts`
+- **L10** CI on PR #8 failed in `rust`: every zarpa-client test panicked with "No rustls crypto provider is configured".
+  - Cause: `tauri-plugin-updater` enables `reqwest/rustls-no-provider`, and feature unification turns it on for zarpa-client too. The app would also have panicked on its first PC → PC send before any update check.
+  - Fix (aca1b77, 9390903): zarpa-client installs the ring provider before building its client, the same one the updater installs.
+  - RED: `cargo test --workspace --test send` reproduced the panic. GREEN: the workspace tests pass and clippy is clean.
+- **L11** The user added the secret: `gh secret list` shows `TAURI_SIGNING_PRIVATE_KEY`, and their terminal shows "✓ Set Actions secret TAURI_SIGNING_PRIVATE_KEY for Shuh3n/zarpa". No password secret is needed, because the key has an empty password.
