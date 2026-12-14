@@ -19,13 +19,31 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: npm ci
+      # Builds the NSIS installer, signs the updater artifacts and uploads them with latest.json.
       - uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           projectPath: apps/desktop
           tagName: ${{ github.ref_name }}
           releaseName: Zarpa ${{ github.ref_name }}
-          releaseBody: Download the installer (.exe or .msi) below.
+          releaseBody: |
+            - **`*_x64-setup.exe`**: installs Zarpa for everyone on this PC and lets phones reach it through Windows Firewall on private networks.
+            - **`*_x64_portable.exe`**: runs without installing; Windows may ask to allow it through the firewall the first time.
           releaseDraft: true
           prerelease: false
+          uploadUpdaterJson: true
+      # The same app as a single file that runs without installing.
+      - name: Upload the portable exe
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $version = "${{ github.ref_name }}".TrimStart("v")
+          $exe = @("target/release/Zarpa.exe", "target/release/zarpa-desktop.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $exe) { throw "The release build did not produce the app exe" }
+          $portable = "Zarpa_${version}_x64_portable.exe"
+          Copy-Item $exe $portable
+          gh release upload "${{ github.ref_name }}" $portable --clobber
