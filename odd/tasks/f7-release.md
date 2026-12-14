@@ -49,3 +49,7 @@ Branch: `feat/f7-release` (on top of `feat/f6-phone-relay`) · Delivery: ask-on-
   - merge or choose the base for the tag;
   - push tag `v1.0.0`, which publishes;
   - publish the draft release, which makes `latest.json` reachable for the updater.
+- **L9** Review `review-4d93c90ab751904d` (risk and resilience lenses) ran with the user's consent ("Revisar este cambio"). It was approved, acknowledged and burned. Advisory items:
+  - R1-001 `release.yml:43-49`
+  - R1-002 the signing key has an empty password (`f7-release.md:40`)
+  - R4-001, R4-002 and R4-003 in `useUpdater.ts`
