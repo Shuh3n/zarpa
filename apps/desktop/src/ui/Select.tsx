@@ -1,5 +1,14 @@
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+} from "react";
+import { createPortal } from "react-dom";
 import { Icon } from "./Icon";
 import { transition } from "./motion";
 
@@ -17,9 +26,14 @@ export interface SelectProps<V extends string> {
   className?: string;
 }
 
+/** Gap between the trigger and the list, and the room the list wants below before it flips up. */
+const GAP = 6;
+const MIN_ROOM = 180;
+
 /**
  * A styled single-choice dropdown (ARIA select-only combobox). Opens with click, Enter, Space or
- * the arrow keys; arrows move, Enter or Space pick, Escape and Tab close.
+ * the arrow keys; arrows move, Enter or Space pick, Escape and Tab close. The list is drawn in a
+ * portal with fixed position, so cards with `overflow: hidden` never clip it.
  */
 export function Select<V extends string>({
   label,
@@ -32,6 +46,8 @@ export function Select<V extends string>({
   const [active, setActive] = useState(0);
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
+  const list = useRef<HTMLUListElement>(null);
+  const [place, setPlace] = useState<CSSProperties>({});
   const listId = useId();
   const selectedIndex = Math.max(
     0,
@@ -43,10 +59,35 @@ export function Select<V extends string>({
   useEffect(() => {
     if (!open) return;
     const onDown = (e: PointerEvent) => {
-      if (!root.current?.contains(e.target as Node)) setOpen(false);
+      const target = e.target as Node;
+      if (!root.current?.contains(target) && !list.current?.contains(target)) setOpen(false);
     };
     document.addEventListener("pointerdown", onDown);
     return () => document.removeEventListener("pointerdown", onDown);
+  }, [open]);
+
+  // Keeps the list under (or above, near the bottom edge) the trigger while it is open.
+  useLayoutEffect(() => {
+    if (!open) return;
+    const follow = () => {
+      const r = trigger.current?.getBoundingClientRect();
+      if (!r) return;
+      const below = window.innerHeight - r.bottom >= MIN_ROOM;
+      setPlace({
+        left: r.left,
+        width: r.width,
+        ...(below
+          ? { top: r.bottom + GAP, transformOrigin: "top center" }
+          : { bottom: window.innerHeight - r.top + GAP, transformOrigin: "bottom center" }),
+      });
+    };
+    follow();
+    window.addEventListener("resize", follow);
+    window.addEventListener("scroll", follow, true);
+    return () => {
+      window.removeEventListener("resize", follow);
+      window.removeEventListener("scroll", follow, true);
+    };
   }, [open]);
 
   const show = () => {
@@ -128,38 +169,43 @@ export function Select<V extends string>({
           <Icon name="chevronDown" size={16} />
         </motion.span>
       </button>
-      <AnimatePresence>
-        {open && (
-          <motion.ul
-            id={listId}
-            role="listbox"
-            aria-label={label}
-            className="select__list"
-            initial={{ opacity: 0, y: -6, scale: 0.98 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -4, scale: 0.98 }}
-            transition={transition.fast}
-          >
-            {options.map((option, index) => {
-              const isSelected = option.value === value;
-              return (
-                <li
-                  key={option.value}
-                  id={optionId(index)}
-                  role="option"
-                  aria-selected={isSelected}
-                  className={`select__option${index === active ? " select__option--active" : ""}`}
-                  onPointerEnter={() => setActive(index)}
-                  onClick={() => pick(index)}
-                >
-                  <span>{option.label}</span>
-                  {isSelected && <Icon name="check" size={16} className="select__check" />}
-                </li>
-              );
-            })}
-          </motion.ul>
-        )}
-      </AnimatePresence>
+      {createPortal(
+        <AnimatePresence>
+          {open && (
+            <motion.ul
+              ref={list}
+              style={place}
+              id={listId}
+              role="listbox"
+              aria-label={label}
+              className="select__list"
+              initial={{ opacity: 0, y: -6, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -4, scale: 0.98 }}
+              transition={transition.fast}
+            >
+              {options.map((option, index) => {
+                const isSelected = option.value === value;
+                return (
+                  <li
+                    key={option.value}
+                    id={optionId(index)}
+                    role="option"
+                    aria-selected={isSelected}
+                    className={`select__option${index === active ? " select__option--active" : ""}`}
+                    onPointerEnter={() => setActive(index)}
+                    onClick={() => pick(index)}
+                  >
+                    <span>{option.label}</span>
+                    {isSelected && <Icon name="check" size={16} className="select__check" />}
+                  </li>
+                );
+              })}
+            </motion.ul>
+          )}
+        </AnimatePresence>,
+        document.body,
+      )}
     </div>
   );
 }

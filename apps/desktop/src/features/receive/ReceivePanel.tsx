@@ -4,7 +4,7 @@ import { describeError } from "../../i18n/errors";
 import { useI18n } from "../../i18n/I18n";
 import type { MessageKey } from "../../i18n/messages";
 import { formatBytes } from "../../lib/format";
-import { Button, Card, Modal, ProgressBar } from "../../ui";
+import { Button, Card, Modal, ProgressBar, ScreenHeader } from "../../ui";
 import { Icon, fileIcon, type IconName } from "../../ui/Icon";
 import { transition } from "../../ui/motion";
 import type { Address, AddressKind, ServerInfo } from "./serverInfo";
@@ -31,6 +31,8 @@ export interface ReceivePanelProps {
   onRenewPin: () => void;
   /** Turns receiving off. */
   onStop: () => void;
+  /** Back to the home screen; receiving stays on. */
+  onBack: () => void;
   /** SVG markup of a QR code for `url`. */
   qrSvg: (url: string) => Promise<string>;
 }
@@ -47,6 +49,7 @@ export function ReceivePanel({
   pinIssuedAt,
   onRenewPin,
   onStop,
+  onBack,
   qrSvg,
 }: ReceivePanelProps) {
   const { t } = useI18n();
@@ -65,6 +68,7 @@ export function ReceivePanel({
     <div className="receive__connect">
       {qrUrl && <QrCode url={qrUrl} qrSvg={qrSvg} />}
       <div className="receive__addresses">
+        {pin && <PinBadge pin={pin} issuedAt={pinIssuedAt} onRenew={onRenewPin} />}
         {main ? (
           <MainAddress
             address={main}
@@ -83,7 +87,6 @@ export function ReceivePanel({
             onShowQr={setChosenUrl}
           />
         )}
-        {pin && <PinBadge pin={pin} issuedAt={pinIssuedAt} onRenew={onRenewPin} />}
         <div>
           <button type="button" className="receive__link" onClick={() => setHelpOpen(true)}>
             {t("cantConnect")}
@@ -115,24 +118,20 @@ export function ReceivePanel({
 
   return (
     <main className="receive">
-      <header className="receive__header">
-        <span
-          className={`receive__beacon${info?.error ? " receive__beacon--off" : ""}`}
-          aria-hidden="true"
-        >
-          <Icon name="receive" size={22} />
-        </span>
-        <div className="receive__heading">
-          <h1 className="receive__title">
-            {info?.error ? t("receiveNotReceiving") : t("receiveReady")}
-          </h1>
-          {!info?.error && <p className="receive__subtitle">{t("receiveReadyHint")}</p>}
-        </div>
-        <Button variant="ghost" size="sm" onClick={onStop}>
-          <Icon name="power" size={16} />
-          {t("stopReceiving")}
-        </Button>
-      </header>
+      <ScreenHeader
+        tone={info?.error ? "danger" : "receive"}
+        icon="receive"
+        live={!info?.error}
+        title={info?.error ? t("receiveNotReceiving") : t("receiveReady")}
+        subtitle={info?.error ? undefined : t("receiveReadyHint")}
+        onBack={onBack}
+        actions={
+          <Button variant="ghost" size="sm" onClick={onStop}>
+            <Icon name="power" size={16} />
+            {t("stopReceiving")}
+          </Button>
+        }
+      />
 
       {info?.error && (
         <p className="receive__error" role="alert">
@@ -366,21 +365,7 @@ function PinBadge({
     <section className="pin" aria-labelledby="pin-heading">
       {issuedAt !== null && (
         <div className="pin__ring" role="timer" aria-label={t("pinCountdown", { seconds: left })}>
-          <svg viewBox="0 0 36 36" aria-hidden="true">
-            <circle className="pin__ring-track" cx="18" cy="18" r={RING_RADIUS} />
-            <circle
-              key={issuedAt}
-              className="pin__ring-fill"
-              cx="18"
-              cy="18"
-              r={RING_RADIUS}
-              strokeDasharray={RING_LENGTH}
-              style={{
-                animationDuration: `${PIN_PERIOD_MS}ms`,
-                animationDelay: `-${elapsed}ms`,
-              }}
-            />
-          </svg>
+          <PinRing key={issuedAt} issuedAt={issuedAt} />
           <span className="pin__seconds" aria-hidden="true">
             {left}
           </span>
@@ -406,6 +391,31 @@ function PinBadge({
       </div>
       <IconButton icon="refresh" label={t("newPin")} onClick={onRenew} />
     </section>
+  );
+}
+
+/**
+ * The draining ring. The CSS animation runs on its own for the PIN's whole life; its start
+ * offset is read once when the ring mounts (one ring per PIN), so the second-by-second label
+ * never nudges it.
+ */
+function PinRing({ issuedAt }: { issuedAt: number }) {
+  const [elapsed] = useState(() => Math.min(PIN_PERIOD_MS, Math.max(0, Date.now() - issuedAt)));
+  return (
+    <svg viewBox="0 0 36 36" aria-hidden="true">
+      <circle className="pin__ring-track" cx="18" cy="18" r={RING_RADIUS} />
+      <circle
+        className="pin__ring-fill"
+        cx="18"
+        cy="18"
+        r={RING_RADIUS}
+        strokeDasharray={RING_LENGTH}
+        style={{
+          animationDuration: `${PIN_PERIOD_MS}ms`,
+          animationDelay: `-${elapsed}ms`,
+        }}
+      />
+    </svg>
   );
 }
 

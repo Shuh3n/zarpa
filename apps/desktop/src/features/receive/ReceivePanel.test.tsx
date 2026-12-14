@@ -27,6 +27,7 @@ function setup(overrides: Partial<ReceivePanelProps> = {}) {
     pinIssuedAt: Date.now(),
     onRenewPin: vi.fn(),
     onStop: vi.fn(),
+    onBack: vi.fn(),
     qrSvg: vi.fn().mockResolvedValue("<svg data-testid='qr'></svg>"),
     ...overrides,
   };
@@ -54,6 +55,20 @@ describe("ReceivePanel", () => {
     setup({ info: { ...info, addresses: [info.addresses[1]] } });
     expect(screen.getByText("http://192.168.1.20:8000")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /other addresses/i })).not.toBeInTheDocument();
+  });
+
+  it("goes back to the home screen", async () => {
+    const props = setup();
+    await userEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(props.onBack).toHaveBeenCalledTimes(1);
+    expect(props.onStop).not.toHaveBeenCalled();
+  });
+
+  it("shows the PIN before the address", () => {
+    setup();
+    const pin = screen.getByText("042 917");
+    const address = screen.getByText("http://172.20.10.2:8000");
+    expect(pin.compareDocumentPosition(address) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("stops receiving on request", async () => {
@@ -194,6 +209,7 @@ describe("ReceivePanel", () => {
           pinIssuedAt={null}
           onRenewPin={vi.fn()}
           onStop={vi.fn()}
+          onBack={vi.fn()}
           qrSvg={vi.fn().mockResolvedValue("<svg></svg>")}
         />
       </I18nProvider>,

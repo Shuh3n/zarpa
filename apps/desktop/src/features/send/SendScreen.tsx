@@ -2,7 +2,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { useI18n, type Translate } from "../../i18n/I18n";
 import { formatBytes } from "../../lib/format";
-import { Button, Card, Modal, ProgressBar, type ProgressStatus } from "../../ui";
+import { Button, Card, Modal, ProgressBar, ScreenHeader, type ProgressStatus } from "../../ui";
 import { transition } from "../../ui/motion";
 import {
   failureText,
@@ -30,6 +30,8 @@ export interface SendScreenProps {
   onClearFinished: () => void;
   onOutboxAdd: () => void;
   onOutboxRemove: (id: string) => void;
+  /** Back to the home screen. */
+  onBack: () => void;
 }
 
 /** What the user asked to send, kept while the PIN window is open. */
@@ -58,6 +60,7 @@ export function SendScreen({
   onClearFinished,
   onOutboxAdd,
   onOutboxRemove,
+  onBack,
 }: SendScreenProps) {
   const { t } = useI18n();
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -99,9 +102,13 @@ export function SendScreen({
 
   return (
     <main className="page">
-      <header className="page__header">
-        <h1 className="page__title">{t("sendTitle")}</h1>
-      </header>
+      <ScreenHeader
+        tone="send"
+        icon="send"
+        title={t("sendTitle")}
+        subtitle={t("homeSendHint")}
+        onBack={onBack}
+      />
 
       <Card title={t("sendToPc")} subtitle={t("sendToPcHint")}>
         <div className="send">

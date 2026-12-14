@@ -162,6 +162,7 @@ function Screens() {
             pinIssuedAt={receiving ? pinIssuedAt : null}
             onRenewPin={renewPin}
             onStop={() => void stopReceiving()}
+            onBack={() => setScreen("home")}
             qrSvg={qrSvg}
           />
         )}
@@ -178,6 +179,7 @@ function Screens() {
             onClearFinished={sendJobs.clearFinished}
             onOutboxAdd={() => void addToOutbox()}
             onOutboxRemove={(id) => void outbox.remove(id)}
+            onBack={() => setScreen("home")}
           />
         )}
         {screen === "history" && (

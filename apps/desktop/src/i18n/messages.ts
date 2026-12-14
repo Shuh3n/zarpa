@@ -72,6 +72,7 @@ export const en = {
   gotIt: "Got it",
 
   // Home
+  back: "Back",
   homeTagline: "Move files between this PC, your phone and other PCs.",
   homeReceive: "Receive",
   homeReceiveHint: "Let phones and other PCs send files to this PC.",
@@ -238,6 +239,7 @@ export const es: Messages = {
   helpAddress: "En el teléfono, escribe la dirección exacta, incluido :{port}.",
   gotIt: "Entendido",
 
+  back: "Regresar",
   homeTagline: "Mueve archivos entre este PC, tu teléfono y otros PCs.",
   homeReceive: "Recibir",
   homeReceiveHint: "Deja que teléfonos y otros PCs le envíen archivos a este PC.",

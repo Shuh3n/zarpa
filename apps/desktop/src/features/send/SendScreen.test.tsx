@@ -25,6 +25,7 @@ const job: SendJob = {
 function setup(overrides: Partial<SendScreenProps> = {}) {
   const props: SendScreenProps = {
     peers,
+    onBack: vi.fn(),
     jobs: [],
     outbox: [],
     onPickFiles: vi.fn().mockResolvedValue(["C:\\a.txt", "C:\\b.txt"]),
@@ -46,6 +47,16 @@ function setup(overrides: Partial<SendScreenProps> = {}) {
 }
 
 describe("SendScreen", () => {
+  it("has a header and goes back to the home screen", async () => {
+    const props = setup();
+    expect(screen.getByRole("heading", { name: "Send" })).toBeInTheDocument();
+    expect(
+      screen.getByText("Send files to another PC or offer them to your phone."),
+    ).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(props.onBack).toHaveBeenCalledTimes(1);
+  });
+
   it("lists the PCs found with their address", () => {
     setup();
     expect(screen.getByRole("button", { name: "Send to SALA-PC" })).toHaveTextContent(

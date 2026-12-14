@@ -59,6 +59,16 @@ describe("Select", () => {
     expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
   });
 
+  it("draws its list outside any clipping parent", async () => {
+    render(
+      <div style={{ overflow: "hidden" }} data-testid="clip">
+        <Harness />
+      </div>,
+    );
+    await userEvent.click(screen.getByRole("combobox", { name: "Language" }));
+    expect(screen.getByTestId("clip")).not.toContainElement(screen.getByRole("listbox"));
+  });
+
   it("closes without changing on Escape", async () => {
     const onChange = vi.fn();
     render(<Harness onChange={onChange} />);

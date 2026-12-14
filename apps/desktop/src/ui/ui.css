@@ -354,11 +354,8 @@
 }
 
 .select__list {
-  position: absolute;
-  z-index: 20;
-  top: calc(100% + 6px);
-  right: 0;
-  left: 0;
+  position: fixed;
+  z-index: 60;
   margin: 0;
   padding: 4px;
   border: 1px solid var(--c-border);
@@ -366,7 +363,6 @@
   background: var(--c-surface-2);
   box-shadow: var(--shadow-pop);
   list-style: none;
-  transform-origin: top center;
 }
 
 .select__option {
@@ -464,4 +460,114 @@
   border-radius: 10px;
   background: rgb(34 211 238 / 0.1);
   color: var(--c-signal);
+}
+
+/* ScreenHeader: back button, then badge, title and context */
+.screen-head {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.screen-head__back {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 6px;
+  margin-left: -8px;
+  padding: 6px 10px 6px 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--c-muted);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+}
+
+.screen-head__back:hover {
+  background: var(--c-surface-2);
+  color: var(--c-text);
+}
+
+.screen-head__back .icon {
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+
+.screen-head__back:hover .icon {
+  transform: translateX(-3px);
+}
+
+.screen-head__row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.screen-head__badge {
+  --tone-rgb: 34 211 238;
+
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  background: rgb(var(--tone-rgb) / 0.14);
+  color: rgb(var(--tone-rgb));
+}
+
+.screen-head__badge--send {
+  --tone-rgb: 255 90 31;
+}
+
+.screen-head__badge--danger {
+  --tone-rgb: 244 63 94;
+}
+
+/* A soft ring breathes out of the badge while the screen is live. */
+.screen-head__badge--live::after {
+  position: absolute;
+  inset: 0;
+  border: 2px solid rgb(var(--tone-rgb));
+  border-radius: inherit;
+  content: "";
+  opacity: 0;
+  animation: screen-head-breathe 2.4s var(--ease-out) infinite;
+}
+
+@keyframes screen-head-breathe {
+  0% {
+    opacity: 0.6;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.35);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .screen-head__badge--live::after {
+    animation: none;
+  }
+}
+
+.screen-head__text {
+  flex: 1;
+  min-width: 0;
+}
+
+.screen-head__title {
+  margin: 0;
+  font: 700 26px/1.1 var(--font-display);
+}
+
+.screen-head__subtitle {
+  margin: 4px 0 0;
+  color: var(--c-muted);
 }

@@ -5,5 +5,6 @@ export { Icon, fileIcon, type IconName, type IconProps } from "./Icon";
 export { Modal, type ModalProps } from "./Modal";
 export { ProgressBar, type ProgressBarProps, type ProgressStatus } from "./ProgressBar";
 export { Screen } from "./Screen";
+export { ScreenHeader, type ScreenHeaderProps } from "./ScreenHeader";
 export { Select, type SelectOption, type SelectProps } from "./Select";
 export { ToastProvider, useToast, type ToastInput, type ToastTone } from "./Toast";
