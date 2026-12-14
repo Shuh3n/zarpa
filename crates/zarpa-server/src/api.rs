@@ -7,8 +7,9 @@ use std::time::Duration;
 use axum::body::Body;
 use axum::extract::{FromRef, Query, State};
 use axum::http::{HeaderMap, StatusCode, header};
+use axum::middleware;
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, put};
+use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
@@ -16,6 +17,7 @@ use tokio::io::AsyncWriteExt;
 use zarpa_core::safe_path::SafeRelPath;
 use zarpa_core::transfer::{self, ChunkRejection, Progress};
 
+use crate::auth::{self, Access};
 use crate::events::{self, Events, TransferEvent};
 use crate::store::FsStore;
 use crate::web;
@@ -24,11 +26,18 @@ use crate::web;
 struct AppState {
     store: Arc<FsStore>,
     events: Events,
+    access: Access,
 }
 
 impl FromRef<AppState> for Arc<FsStore> {
     fn from_ref(state: &AppState) -> Self {
         Arc::clone(&state.store)
+    }
+}
+
+impl FromRef<AppState> for Access {
+    fn from_ref(state: &AppState) -> Self {
+        state.access.clone()
     }
 }
 
@@ -38,17 +47,32 @@ impl FromRef<AppState> for Events {
     }
 }
 
-pub fn router(dest: PathBuf, events: Events) -> Router {
+pub fn router(dest: PathBuf, events: Events, access: Access) -> Router {
+    let state = AppState {
+        store: Arc::new(FsStore::new(dest)),
+        events,
+        access,
+    };
+    // Layers run outside in: the token check first, then "ask before receiving".
+    let uploads = Router::new()
+        .route("/api/status", get(status))
+        .route("/api/chunk", put(chunk))
+        .route_layer(middleware::from_fn_with_state(
+            state.access.clone(),
+            auth::require_approval,
+        ))
+        .route("/api/events", get(events::stream))
+        .route_layer(middleware::from_fn_with_state(
+            state.access.clone(),
+            auth::require_token,
+        ));
     Router::new()
         .route("/", get(web::index))
         .route("/tokens.css", get(web::tokens))
-        .route("/api/status", get(status))
-        .route("/api/chunk", put(chunk))
-        .route("/api/events", get(events::stream))
-        .with_state(AppState {
-            store: Arc::new(FsStore::new(dest)),
-            events,
-        })
+        .route("/api/pair", post(auth::pair))
+        .route("/api/session", get(auth::session))
+        .merge(uploads)
+        .with_state(state)
 }
 
 #[derive(Deserialize)]
@@ -107,7 +131,7 @@ async fn chunk(
 }
 
 async fn receive_chunk(state: AppState, q: ChunkQuery, len: u64, body: Body) -> Response {
-    let AppState { store, events } = state;
+    let AppState { store, events, .. } = state;
     let path = transfer::upload_path(&q.name);
     let name = path.to_string();
     let _lock = store.lock(&path, q.size).await;
@@ -137,6 +161,12 @@ async fn receive_chunk(state: AppState, q: ChunkQuery, len: u64, body: Body) -> 
             received,
         })
     };
+    // Refuse up front what cannot fit, instead of filling the disk and failing half way.
+    if !store.has_room_for(q.size - q.offset) {
+        drain(body).await;
+        return error(StatusCode::INSUFFICIENT_STORAGE, "diskFull");
+    }
+
     match write_chunk(&store, &path, q.size, q.offset, len, body, &progress).await {
         Ok(WriteOutcome::Written(offset)) => {
             progress(offset);

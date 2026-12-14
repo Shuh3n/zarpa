@@ -281,6 +281,10 @@ async fn phone_page_is_served() {
     assert!(html.contains("Zarpa"));
     assert!(html.contains("/api/chunk"));
     assert!(html.contains("Enviar a este PC"), "has the Spanish texts");
+    assert!(html.contains("/api/pair"), "asks for the PIN");
+    assert!(html.contains("/api/session"), "checks pairing on load");
+    assert!(html.contains("status === 507"), "explains a full disk");
+    assert!(html.contains("status === 403"), "explains a refusal");
 }
 
 #[tokio::test]

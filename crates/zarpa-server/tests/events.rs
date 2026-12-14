@@ -139,8 +139,7 @@ async fn serve_stops_on_shutdown() {
     let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
     let server = tokio::spawn(zarpa_server::serve(
         listener,
-        dir.path().to_path_buf(),
-        Events::new(),
+        zarpa_server::router(dir.path().to_path_buf()),
         async {
             let _ = stopped.await;
         },

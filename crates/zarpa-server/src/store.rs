@@ -57,6 +57,16 @@ impl FsStore {
         self.root.join(path.to_path_buf())
     }
 
+    /// Whether `bytes` more fit on the destination's disk. If free space cannot be read,
+    /// the upload goes ahead and a real write error stops it instead.
+    pub fn has_room_for(&self, bytes: u64) -> bool {
+        let existing = self.root.ancestors().find(|dir| dir.exists());
+        match existing.map(fs4::available_space) {
+            Some(Ok(free)) => bytes <= free,
+            _ => true,
+        }
+    }
+
     /// Where `path` lives on disk.
     pub fn absolute(&self, path: &SafeRelPath) -> PathBuf {
         self.abs(path)

@@ -3,13 +3,21 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { SettingsScreen, type SettingsScreenProps } from "./SettingsScreen";
 
-const settings = { dest: "C:\\Users\\me\\Downloads\\Zarpa", port: 8000 };
+const settings = {
+  dest: "C:\\Users\\me\\Downloads\\Zarpa",
+  port: 8000,
+  requirePin: true,
+  askBeforeReceiving: false,
+};
+const devices = [{ id: "d1", name: "iPhone de Ana", pairedAt: 1_700_000_000_000 }];
 
 function setup(overrides: Partial<SettingsScreenProps> = {}) {
   const props: SettingsScreenProps = {
     settings,
     onPickFolder: vi.fn().mockResolvedValue("D:\\Inbox"),
     onSave: vi.fn().mockResolvedValue(undefined),
+    devices,
+    onRevoke: vi.fn().mockResolvedValue(undefined),
     ...overrides,
   };
   render(<SettingsScreen {...props} />);
@@ -32,7 +40,12 @@ describe("SettingsScreen", () => {
     await userEvent.clear(port);
     await userEvent.type(port, "9000");
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
-    expect(props.onSave).toHaveBeenCalledWith({ dest: "D:\\Inbox", port: 9000 });
+    expect(props.onSave).toHaveBeenCalledWith({
+      dest: "D:\\Inbox",
+      port: 9000,
+      requirePin: true,
+      askBeforeReceiving: false,
+    });
   });
 
   it("keeps the folder when the picker is cancelled", async () => {
@@ -66,11 +79,48 @@ describe("SettingsScreen language", () => {
     localStorage.clear();
     render(
       <I18nProvider>
-        <SettingsScreen settings={settings} onPickFolder={vi.fn()} onSave={vi.fn()} />
+        <SettingsScreen
+          settings={settings}
+          onPickFolder={vi.fn()}
+          onSave={vi.fn()}
+          devices={[]}
+          onRevoke={vi.fn()}
+        />
       </I18nProvider>,
     );
     await userEvent.selectOptions(screen.getByLabelText("Language"), "es");
     expect(screen.getByRole("heading", { name: "Ajustes" })).toBeInTheDocument();
     expect(screen.getByLabelText("Idioma")).toHaveValue("es");
+  });
+});
+
+describe("SettingsScreen security", () => {
+  it("turns the PIN requirement off on save", async () => {
+    const props = setup();
+    await userEvent.click(screen.getByRole("checkbox", { name: "Require PIN" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(props.onSave).toHaveBeenCalledWith({ ...settings, requirePin: false });
+  });
+
+  it("turns asking before receiving on", async () => {
+    const props = setup();
+    await userEvent.click(screen.getByRole("checkbox", { name: "Ask before receiving" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(props.onSave).toHaveBeenCalledWith({ ...settings, askBeforeReceiving: true });
+  });
+
+  it("lists paired devices and removes one after confirming", async () => {
+    const props = setup();
+    expect(screen.getByText("iPhone de Ana")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Remove iPhone de Ana" }));
+    expect(screen.getByRole("dialog", { name: "Remove iPhone de Ana?" })).toBeInTheDocument();
+    expect(props.onRevoke).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Remove" }));
+    expect(props.onRevoke).toHaveBeenCalledWith("d1");
+  });
+
+  it("says when no device is paired", () => {
+    setup({ devices: [] });
+    expect(screen.getByText("No paired devices.")).toBeInTheDocument();
   });
 });

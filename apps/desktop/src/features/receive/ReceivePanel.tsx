@@ -25,6 +25,9 @@ export interface ReceivePanelProps {
   onOpenFolder: () => void;
   onShowFile: (path: string) => void;
   onClearFinished: () => void;
+  /** PIN a new device must type, or null when no PIN is required. */
+  pin: string | null;
+  onRenewPin: () => void;
   /** SVG markup of a QR code for `url`. */
   qrSvg: (url: string) => Promise<string>;
 }
@@ -37,6 +40,8 @@ export function ReceivePanel({
   onOpenFolder,
   onShowFile,
   onClearFinished,
+  pin,
+  onRenewPin,
   qrSvg,
 }: ReceivePanelProps) {
   const { t } = useI18n();
@@ -82,6 +87,7 @@ export function ReceivePanel({
         })}
         {info && addresses.length === 0 && <p className="receive__muted">{t("noNetwork")}</p>}
         <p className="receive__muted">{t("iphoneHint")}</p>
+        {pin && <PinBadge pin={pin} onRenew={onRenewPin} />}
         <div>
           <button type="button" className="receive__link" onClick={() => setHelpOpen(true)}>
             {t("cantConnect")}
@@ -175,6 +181,35 @@ export function ReceivePanel({
 
       <FirewallHelp open={helpOpen} port={info?.port} onClose={() => setHelpOpen(false)} />
     </main>
+  );
+}
+
+function PinBadge({ pin, onRenew }: { pin: string; onRenew: () => void }) {
+  const { t } = useI18n();
+  return (
+    <section className="pin" aria-labelledby="pin-heading">
+      <div>
+        <h3 id="pin-heading" className="pin__label">
+          {t("pinTitle")}
+        </h3>
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.output
+            key={pin}
+            className="pin__code"
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={transition.base}
+          >
+            {`${pin.slice(0, 3)} ${pin.slice(3)}`}
+          </motion.output>
+        </AnimatePresence>
+        <p className="pin__hint">{t("pinHint")}</p>
+      </div>
+      <Button variant="ghost" size="sm" onClick={onRenew}>
+        {t("newPin")}
+      </Button>
+    </section>
   );
 }
 

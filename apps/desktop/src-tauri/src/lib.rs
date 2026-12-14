@@ -14,7 +14,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 use tokio::sync::broadcast::error::RecvError;
-use zarpa_server::{Events, TransferEvent};
+use zarpa_server::{Access, ApprovalEvent, Device, Events, IncomingRequest, TransferEvent};
 
 use error::AppError;
 use history::{Entry, History};
@@ -27,10 +27,15 @@ const DEFAULT_PORT: u16 = 8000;
 const TRANSFER_EVENT: &str = "transfer";
 /// Tauri event sent after the history changes.
 const HISTORY_EVENT: &str = "history-changed";
+/// Tauri event sent after a pairing, a revocation or a new PIN.
+const ACCESS_EVENT: &str = "access-changed";
+/// Tauri event with every [`ApprovalEvent`].
+const APPROVAL_EVENT: &str = "incoming-request";
 
 struct AppState {
     settings_file: PathBuf,
     events: Events,
+    access: Access,
     settings: Mutex<Settings>,
     /// Why the server is not running, if it is not.
     error: Mutex<Option<AppError>>,
@@ -62,7 +67,7 @@ struct ServerInfo {
 
 #[tauri::command]
 fn server_info(state: State<'_, AppState>) -> ServerInfo {
-    let Settings { dest, port } = state.settings().clone();
+    let Settings { dest, port, .. } = state.settings().clone();
     let error = state.error().clone();
     ServerInfo {
         port,
@@ -81,35 +86,166 @@ fn get_settings(state: State<'_, AppState>) -> Settings {
     state.settings().clone()
 }
 
-/// Restarts the server with `next` and keeps it only if the server starts. On failure the
-/// previous settings are restored and the error is returned for the user.
+/// Applies `next`. A new folder or port restarts the server, and is kept only if the server
+/// starts; on failure the previous settings are restored and the error is returned.
 #[tauri::command]
 async fn save_settings(state: State<'_, AppState>, next: Settings) -> Result<Settings, AppError> {
     next.validate()?;
     let mut running = state.running.lock().await;
+    let previous = state.settings().clone();
+    apply_access(&state.access, &next);
+    if previous.dest == next.dest && previous.port == next.port && running.is_some() {
+        *state.settings() = next.clone();
+        store_settings(&state, &next);
+        return Ok(next);
+    }
     if let Some(current) = running.take() {
         current.stop().await;
     }
-    match server::start(next.dest.clone(), next.port, state.events.clone()).await {
+    match server::start(
+        next.dest.clone(),
+        next.port,
+        state.events.clone(),
+        state.access.clone(),
+    )
+    .await
+    {
         Ok(started) => {
             *running = Some(started);
             *state.error() = None;
             *state.settings() = next.clone();
-            // The server already runs with `next`, so report success either way.
-            if let Err(err) = settings::save(&state.settings_file, &next) {
-                eprintln!("Zarpa could not save the settings: {err}");
-            }
+            store_settings(&state, &next);
             Ok(next)
         }
         Err(err) => {
-            let previous = state.settings().clone();
-            match server::start(previous.dest, previous.port, state.events.clone()).await {
+            apply_access(&state.access, &previous);
+            match server::start(
+                previous.dest,
+                previous.port,
+                state.events.clone(),
+                state.access.clone(),
+            )
+            .await
+            {
                 Ok(restored) => *running = Some(restored),
                 Err(restore_err) => *state.error() = Some(restore_err),
             }
             Err(err)
         }
     }
+}
+
+/// Settings that apply at once, without restarting the server.
+fn apply_access(access: &Access, settings: &Settings) {
+    access.set_require_pin(settings.require_pin);
+    access
+        .approvals()
+        .set_enabled(settings.ask_before_receiving);
+}
+
+#[tauri::command]
+fn pending_requests(state: State<'_, AppState>) -> Vec<IncomingRequest> {
+    state.access.approvals().pending()
+}
+
+#[tauri::command]
+fn answer_request(state: State<'_, AppState>, id: String, accept: bool) -> bool {
+    state.access.approvals().answer(&id, accept)
+}
+
+/// Sends approval questions to the window and brings it forward so the user sees them.
+fn forward_approvals(app: AppHandle, access: &Access) {
+    let mut events = access.approvals().subscribe();
+    tauri::async_runtime::spawn(async move {
+        loop {
+            match events.recv().await {
+                Ok(event) => {
+                    if matches!(event, ApprovalEvent::Requested { .. })
+                        && let Some(window) = app.get_webview_window("main")
+                    {
+                        let _ = window.unminimize();
+                        let _ = window.set_focus();
+                    }
+                    let _ = app.emit(APPROVAL_EVENT, &event);
+                }
+                // The window reloads pending questions on its own; keep going.
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                    let _ = app.emit(APPROVAL_EVENT, ());
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+            }
+        }
+    });
+}
+
+/// The app already runs with `settings`, so a failed write is only logged.
+fn store_settings(state: &AppState, settings: &Settings) {
+    if let Err(err) = settings::save(&state.settings_file, settings) {
+        eprintln!("Zarpa could not save the settings: {err}");
+    }
+}
+
+/// A paired device as the UI sees it: never its token.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DeviceInfo {
+    id: String,
+    name: String,
+    paired_at: u64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AccessInfo {
+    require_pin: bool,
+    pin: String,
+    devices: Vec<DeviceInfo>,
+}
+
+#[tauri::command]
+fn access_info(state: State<'_, AppState>) -> AccessInfo {
+    let access = &state.access;
+    AccessInfo {
+        require_pin: access.require_pin(),
+        pin: access.pin(),
+        devices: access
+            .devices()
+            .into_iter()
+            .map(|d| DeviceInfo {
+                id: d.id,
+                name: d.name,
+                paired_at: d.paired_at,
+            })
+            .collect(),
+    }
+}
+
+#[tauri::command]
+fn renew_pin(state: State<'_, AppState>) -> String {
+    state.access.renew_pin()
+}
+
+#[tauri::command]
+fn revoke_device(state: State<'_, AppState>, id: String) -> bool {
+    state.access.revoke(&id)
+}
+
+/// Saves paired devices after every change and tells the window.
+fn watch_access(app: AppHandle, access: &Access, devices_file: PathBuf) {
+    let mut changes = access.changes();
+    let access = access.clone();
+    tauri::async_runtime::spawn(async move {
+        // Saves once up front: a device paired before this watcher subscribed is not lost.
+        loop {
+            if let Err(err) = json_file::write(&devices_file, &access.devices()) {
+                eprintln!("Zarpa could not save the paired devices: {err}");
+            }
+            let _ = app.emit(ACCESS_EVENT, ());
+            if changes.changed().await.is_err() {
+                break;
+            }
+        }
+    });
 }
 
 #[tauri::command]
@@ -176,15 +312,23 @@ pub fn run() {
             let defaults = Settings {
                 dest: paths.download_dir()?.join("Zarpa"),
                 port: DEFAULT_PORT,
+                require_pin: true,
+                ask_before_receiving: false,
             };
             let settings = settings::load(&settings_file, defaults);
-            let history = History::load(paths.app_data_dir()?.join("history.json"));
+            let data_dir = paths.app_data_dir()?;
+            let history = History::load(data_dir.join("history.json"));
+            let devices_file = data_dir.join("devices.json");
+            let devices: Vec<Device> = json_file::read(&devices_file).unwrap_or_default();
+            let access = Access::with_devices(devices);
+            apply_access(&access, &settings);
 
             let events = Events::new();
             let started = tauri::async_runtime::block_on(server::start(
                 settings.dest.clone(),
                 settings.port,
                 events.clone(),
+                access.clone(),
             ));
             let (running, error) = match started {
                 Ok(running) => (Some(running), None),
@@ -194,12 +338,15 @@ pub fn run() {
             app.manage(AppState {
                 settings_file,
                 events: events.clone(),
+                access: access.clone(),
                 settings: Mutex::new(settings),
                 error: Mutex::new(error),
                 history: Mutex::new(history),
                 running: tokio::sync::Mutex::new(running),
             });
             forward_events(app.handle().clone(), &events);
+            watch_access(app.handle().clone(), &access, devices_file);
+            forward_approvals(app.handle().clone(), &access);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -208,7 +355,12 @@ pub fn run() {
             save_settings,
             history_list,
             clear_history,
-            qr_svg
+            qr_svg,
+            access_info,
+            renew_pin,
+            revoke_device,
+            pending_requests,
+            answer_request
         ])
         .run(tauri::generate_context!())
         .expect("error while running Zarpa");

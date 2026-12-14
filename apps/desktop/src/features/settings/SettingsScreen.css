@@ -64,3 +64,40 @@
   font-family: var(--font-ui);
   cursor: pointer;
 }
+
+.setting__toggle {
+  gap: 10px;
+  cursor: pointer;
+}
+
+.setting__toggle input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--c-primary);
+  cursor: pointer;
+}
+
+.devices {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.devices__item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  overflow: hidden;
+}
+
+.devices__item > div {
+  display: grid;
+  gap: 2px;
+}
+
+.devices__name {
+  font-weight: 600;
+}

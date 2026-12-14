@@ -1,10 +1,11 @@
 import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
-import { Button, Card } from "../../ui";
+import { Button, Card, Modal } from "../../ui";
+import { formatDateTime } from "../../lib/format";
 import { transition } from "../../ui/motion";
 import { describeError } from "../../i18n/errors";
 import { useI18n, type LangPref } from "../../i18n/I18n";
-import type { Settings } from "./settings";
+import type { PairedDevice, Settings } from "./settings";
 import "./SettingsScreen.css";
 
 export interface SettingsScreenProps {
@@ -13,13 +14,24 @@ export interface SettingsScreenProps {
   onPickFolder: (current: string) => Promise<string | null>;
   /** Rejects with a message for the user if the settings cannot be applied. */
   onSave: (next: Settings) => Promise<void>;
+  devices: PairedDevice[];
+  onRevoke: (id: string) => Promise<void>;
 }
 
 const validPort = (port: number) => Number.isInteger(port) && port >= 1024 && port <= 65535;
 
 /** Presentational form. Remount it (with a `key`) to reset it to new saved settings. */
-export function SettingsScreen({ settings, onPickFolder, onSave }: SettingsScreenProps) {
-  const { t, pref, setPref } = useI18n();
+export function SettingsScreen({
+  settings,
+  onPickFolder,
+  onSave,
+  devices,
+  onRevoke,
+}: SettingsScreenProps) {
+  const { t, lang, pref, setPref } = useI18n();
+  const [requirePin, setRequirePin] = useState(settings.requirePin);
+  const [ask, setAsk] = useState(settings.askBeforeReceiving);
+  const [removing, setRemoving] = useState<PairedDevice | null>(null);
   const [dest, setDest] = useState(settings.dest);
   const [portText, setPortText] = useState(String(settings.port));
   const [saving, setSaving] = useState(false);
@@ -27,7 +39,11 @@ export function SettingsScreen({ settings, onPickFolder, onSave }: SettingsScree
 
   const port = Number(portText);
   const portOk = validPort(port);
-  const changed = dest !== settings.dest || port !== settings.port;
+  const changed =
+    dest !== settings.dest ||
+    port !== settings.port ||
+    requirePin !== settings.requirePin ||
+    ask !== settings.askBeforeReceiving;
 
   const pick = async () => {
     const folder = await onPickFolder(dest);
@@ -38,7 +54,7 @@ export function SettingsScreen({ settings, onPickFolder, onSave }: SettingsScree
     setSaving(true);
     setError(null);
     try {
-      await onSave({ dest, port });
+      await onSave({ dest, port, requirePin, askBeforeReceiving: ask });
     } catch (err) {
       setError(err);
     } finally {
@@ -79,6 +95,61 @@ export function SettingsScreen({ settings, onPickFolder, onSave }: SettingsScree
         </div>
       </Card>
 
+      <Card title={t("settingsRequirePin")} subtitle={t("settingsRequirePinHint")}>
+        <label className="setting setting__toggle">
+          <input
+            type="checkbox"
+            checked={requirePin}
+            onChange={(e) => setRequirePin(e.target.checked)}
+          />
+          <span>{t("settingsRequirePin")}</span>
+        </label>
+      </Card>
+
+      <Card title={t("settingsAsk")} subtitle={t("settingsAskHint")}>
+        <label className="setting setting__toggle">
+          <input type="checkbox" checked={ask} onChange={(e) => setAsk(e.target.checked)} />
+          <span>{t("settingsAsk")}</span>
+        </label>
+      </Card>
+
+      <Card title={t("devicesTitle")} subtitle={t("devicesHint")}>
+        {devices.length === 0 ? (
+          <p className="setting__note">{t("devicesEmpty")}</p>
+        ) : (
+          <ul className="devices">
+            <AnimatePresence initial={false}>
+              {devices.map((device) => (
+                <motion.li
+                  key={device.id}
+                  className="devices__item"
+                  layout
+                  initial={{ opacity: 0, height: 0 }}
+                  animate={{ opacity: 1, height: "auto" }}
+                  exit={{ opacity: 0, height: 0 }}
+                  transition={transition.base}
+                >
+                  <div>
+                    <span className="devices__name">{device.name}</span>
+                    <span className="setting__note">
+                      {t("devicePairedOn", { date: formatDateTime(device.pairedAt, lang) })}
+                    </span>
+                  </div>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    aria-label={t("removeDeviceAria", { name: device.name })}
+                    onClick={() => setRemoving(device)}
+                  >
+                    {t("remove")}
+                  </Button>
+                </motion.li>
+              ))}
+            </AnimatePresence>
+          </ul>
+        )}
+      </Card>
+
       <Card title={t("settingsLanguage")} subtitle={t("settingsLanguageHint")}>
         <div className="setting">
           <select
@@ -115,6 +186,29 @@ export function SettingsScreen({ settings, onPickFolder, onSave }: SettingsScree
           {saving ? t("settingsSaving") : t("settingsSave")}
         </Button>
       </div>
+
+      <Modal
+        open={removing !== null}
+        onClose={() => setRemoving(null)}
+        title={removing ? t("removeDeviceTitle", { name: removing.name }) : ""}
+        description={t("removeDeviceBody")}
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setRemoving(null)}>
+              {t("cancel")}
+            </Button>
+            <Button
+              variant="danger"
+              onClick={() => {
+                if (removing) void onRevoke(removing.id);
+                setRemoving(null);
+              }}
+            >
+              {t("remove")}
+            </Button>
+          </>
+        }
+      />
     </main>
   );
 }
