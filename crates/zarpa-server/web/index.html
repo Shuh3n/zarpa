@@ -1,0 +1,364 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="theme-color" content="#0b0d12" />
+    <title>Zarpa · Send to this PC</title>
+    <link rel="stylesheet" href="/tokens.css" />
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      html {
+        scrollbar-width: thin;
+        scrollbar-color: var(--c-border) transparent;
+      }
+      ::-webkit-scrollbar {
+        width: 8px;
+      }
+      ::-webkit-scrollbar-thumb {
+        background: var(--c-border);
+        border-radius: 999px;
+      }
+      ::-webkit-scrollbar-thumb:hover {
+        background: var(--c-primary);
+      }
+      body {
+        margin: 0 auto;
+        max-width: 760px;
+        padding: 24px 20px calc(24px + env(safe-area-inset-bottom));
+        background: var(--c-bg);
+        color: var(--c-text);
+        font: 15px/1.5 var(--font-ui);
+        font-variant-numeric: tabular-nums;
+        -webkit-font-smoothing: antialiased;
+      }
+      header {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        margin-bottom: 8px;
+      }
+      header svg {
+        width: 40px;
+        height: 40px;
+        flex: none;
+      }
+      h1 {
+        margin: 0;
+        font: 700 22px/1.2 var(--font-display);
+        letter-spacing: 0.02em;
+      }
+      .hint {
+        margin: 0 0 20px;
+        color: var(--c-muted);
+        font-size: 14px;
+      }
+      .btns {
+        display: flex;
+        gap: 10px;
+      }
+      .btn {
+        flex: 1;
+        display: block;
+        padding: 18px;
+        border-radius: var(--radius-md);
+        background: var(--c-primary);
+        color: var(--c-on-primary);
+        font-size: 17px;
+        font-weight: 700;
+        text-align: center;
+        cursor: pointer;
+        transition:
+          background-color var(--dur-fast) var(--ease-out),
+          transform var(--dur-fast) var(--ease-out),
+          box-shadow var(--dur-fast) var(--ease-out);
+      }
+      .btn:hover {
+        background: var(--c-primary-hover);
+        box-shadow: 0 8px 24px -8px rgb(255 90 31 / 0.55);
+      }
+      .btn:active {
+        transform: scale(0.97);
+      }
+      .btn.alt {
+        background: var(--c-surface-2);
+        color: var(--c-text);
+      }
+      .btn.alt:hover {
+        background: var(--c-border);
+        box-shadow: none;
+      }
+      .btn:focus-within {
+        outline: 2px solid var(--c-signal);
+        outline-offset: 2px;
+      }
+      input {
+        position: absolute;
+        opacity: 0;
+        width: 1px;
+        height: 1px;
+      }
+      #drop {
+        margin-top: 10px;
+        padding: 28px;
+        border: 2px dashed var(--c-border);
+        border-radius: var(--radius-md);
+        color: var(--c-muted);
+        text-align: center;
+        transition:
+          border-color var(--dur-base) var(--ease-out),
+          background-color var(--dur-base) var(--ease-out),
+          color var(--dur-base) var(--ease-out);
+      }
+      #drop.over {
+        border-color: var(--c-signal);
+        background: rgb(34 211 238 / 0.06);
+        color: var(--c-text);
+      }
+      #total {
+        min-height: 22px;
+        margin: 20px 0 8px;
+        font-weight: 600;
+      }
+      .row {
+        margin: 8px 0;
+        padding: 12px 14px;
+        border-radius: var(--radius-md);
+        background: var(--c-surface);
+        font-size: 13px;
+        animation: row-in var(--dur-slow) var(--ease-out) both;
+      }
+      @keyframes row-in {
+        from {
+          opacity: 0;
+          transform: translateY(8px);
+        }
+      }
+      .name {
+        word-break: break-all;
+      }
+      .bar {
+        height: 6px;
+        margin-top: 8px;
+        overflow: hidden;
+        border-radius: 999px;
+        background: var(--c-surface-2);
+      }
+      .fill {
+        width: 0;
+        height: 100%;
+        border-radius: inherit;
+        background: var(--c-signal);
+        transition:
+          width var(--dur-base) var(--ease-out),
+          background-color var(--dur-base) var(--ease-out);
+      }
+      .meta {
+        margin-top: 6px;
+        color: var(--c-muted);
+        transition: color var(--dur-base) var(--ease-out);
+      }
+      .row.ok .fill {
+        background: var(--c-success);
+      }
+      .row.retry .meta {
+        color: var(--c-warning);
+      }
+      .row.err .fill {
+        background: var(--c-danger);
+      }
+      .row.err .meta {
+        color: var(--c-danger);
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <svg viewBox="0 0 512 512" aria-hidden="true">
+        <rect width="512" height="512" rx="112" fill="#12151c" />
+        <path
+          d="M96 152a32 32 0 0 1 32-32h88a24 24 0 0 1 19 9l25 31h124a32 32 0 0 1 32 32v24H96z"
+          fill="#9a3412"
+        />
+        <path d="M84 204h344l-18 180a32 32 0 0 1-32 28H134a32 32 0 0 1-32-28z" fill="#ff5a1f" />
+        <rect x="84" y="204" width="344" height="8" fill="#22d3ee" />
+        <path d="M206 360l94-94" stroke="#12151c" stroke-width="38" stroke-linecap="square" />
+        <path d="M244 240h84v84z" fill="#12151c" />
+      </svg>
+      <h1>Send to this PC</h1>
+    </header>
+    <p class="hint">Keep this page open (and the phone unlocked) until everything finishes.</p>
+    <div class="btns">
+      <label class="btn">Choose files<input id="f" type="file" multiple /></label>
+      <label class="btn alt" id="dirbtn"
+        >Choose folder<input id="d" type="file" webkitdirectory multiple
+      /></label>
+    </div>
+    <div id="drop">or drag &amp; drop files and folders here</div>
+    <div id="total" aria-live="polite"></div>
+    <div id="list"></div>
+    <script>
+      const $ = (s) => document.querySelector(s);
+      const fmt = (b) => (b > 1e9 ? (b / 1e9).toFixed(2) + " GB" : (b / 1e6).toFixed(1) + " MB");
+      const CHUNK = 8 * 1024 * 1024;
+      const MAX_WAIT_MS = 15 * 60 * 1000;
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+      if (matchMedia("(pointer: coarse)").matches) {
+        $("#dirbtn").style.display = "none";
+        $("#drop").style.display = "none";
+      }
+
+      let queue = Promise.resolve();
+      const enqueue = (files) => {
+        if (files.length) queue = queue.then(() => upload(files));
+      };
+      const pick = (e, pathOf) => {
+        const files = [...e.target.files];
+        files.forEach((f) => (f._path = pathOf(f)));
+        e.target.value = "";
+        enqueue(files);
+      };
+      $("#f").onchange = (e) => pick(e, (f) => f.name);
+      $("#d").onchange = (e) => pick(e, (f) => f.webkitRelativePath || f.name);
+
+      const dz = $("#drop");
+      addEventListener("dragover", (e) => {
+        e.preventDefault();
+        dz.classList.add("over");
+      });
+      addEventListener("dragleave", (e) => {
+        if (!e.relatedTarget) dz.classList.remove("over");
+      });
+      addEventListener("drop", async (e) => {
+        e.preventDefault();
+        dz.classList.remove("over");
+        const entries = [...e.dataTransfer.items]
+          .map((i) => i.webkitGetAsEntry && i.webkitGetAsEntry())
+          .filter(Boolean);
+        const files = [];
+        for (const en of entries) await walk(en, "", files);
+        enqueue(files);
+      });
+
+      async function walk(entry, prefix, out) {
+        if (entry.isFile) {
+          const f = await new Promise((res, rej) => entry.file(res, rej));
+          f._path = prefix + f.name;
+          out.push(f);
+        } else if (entry.isDirectory) {
+          const reader = entry.createReader();
+          let batch;
+          do {
+            batch = await new Promise((res, rej) => reader.readEntries(res, rej));
+            for (const child of batch) await walk(child, prefix + entry.name + "/", out);
+          } while (batch.length);
+        }
+      }
+
+      async function upload(files) {
+        let done = 0,
+          ok = 0,
+          failed = 0;
+        const totalBytes = files.reduce((a, f) => a + f.size, 0);
+        $("#total").textContent = files.length + " files, " + fmt(totalBytes);
+        for (const f of files) {
+          const row = document.createElement("div");
+          row.className = "row";
+          row.innerHTML =
+            '<div class="name"></div><div class="bar"><div class="fill"></div></div><div class="meta">waiting</div>';
+          row.querySelector(".name").textContent = f._path;
+          $("#list").appendChild(row);
+          f._row = row;
+        }
+        for (const f of files) {
+          (await sendWithRetry(f, f._row)) ? ok++ : failed++;
+          done++;
+          $("#total").textContent =
+            done +
+            "/" +
+            files.length +
+            " done, " +
+            ok +
+            " ok" +
+            (failed ? ", " + failed + " failed" : "");
+        }
+      }
+
+      async function getStatus(q) {
+        const r = await fetch("/api/status?" + q, { cache: "no-store" });
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        return r.json();
+      }
+
+      async function sendWithRetry(f, row) {
+        const q = "name=" + encodeURIComponent(f._path) + "&size=" + f.size;
+        const t0 = Date.now();
+        let state = null,
+          startOffset = null,
+          lastOk = Date.now();
+        while (true) {
+          try {
+            if (state === null) {
+              state = await getStatus(q);
+              if (startOffset === null) startOffset = state.complete ? f.size : state.offset;
+            }
+            if (state.complete) {
+              row.classList.remove("retry");
+              row.classList.add("ok");
+              setRow(
+                row,
+                100,
+                startOffset >= f.size && f.size > 0
+                  ? "already on PC, skipped"
+                  : "done · " + fmt(f.size),
+              );
+              return true;
+            }
+            const end = Math.min(state.offset + CHUNK, f.size);
+            const r = await fetch("/api/chunk?" + q + "&offset=" + state.offset, {
+              method: "PUT",
+              body: f.slice(state.offset, end),
+            });
+            if (r.status === 400 || r.status === 413)
+              throw Object.assign(new Error("rejected by the PC"), { fatal: true });
+            if (!r.ok && r.status !== 409) throw new Error("HTTP " + r.status);
+            state = await r.json();
+            lastOk = Date.now();
+            row.classList.remove("retry");
+            const s = (Date.now() - t0) / 1000 || 1;
+            setRow(
+              row,
+              f.size ? (state.offset / f.size) * 100 : 100,
+              fmt(state.offset) +
+                " / " +
+                fmt(f.size) +
+                " · " +
+                fmt((state.offset - startOffset) / s) +
+                "/s",
+            );
+          } catch (err) {
+            state = null;
+            if (err.fatal || Date.now() - lastOk > MAX_WAIT_MS) {
+              row.classList.remove("retry");
+              row.classList.add("err");
+              setRow(row, 100, "gave up: " + err.message);
+              return false;
+            }
+            row.classList.add("retry");
+            row.querySelector(".meta").textContent =
+              "connection lost, retrying… (reconnect cable / hotspot)";
+            await sleep(2000);
+          }
+        }
+      }
+
+      function setRow(row, pct, text) {
+        row.querySelector(".fill").style.width = pct + "%";
+        row.querySelector(".meta").textContent = text;
+      }
+    </script>
+  </body>
+</html>

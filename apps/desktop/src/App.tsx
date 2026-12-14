@@ -1,13 +1,18 @@
-import logo from "./logo-mark.svg";
-import "./App.css";
+import { revealItemInDir } from "@tauri-apps/plugin-opener";
+import { ReceivePanel } from "./features/receive/ReceivePanel";
+import { useServerInfo } from "./features/receive/serverInfo";
 
-/** Placeholder shell until the Receive screen lands (roadmap F3). */
+/** Container: wires Tauri data and actions into the Receive panel. */
 export default function App() {
+  const info = useServerInfo();
+
   return (
-    <main className="app-placeholder">
-      <img className="app-placeholder__logo" src={logo} alt="" />
-      <h1 className="app-placeholder__title">Zarpa</h1>
-      <p className="app-placeholder__text">Send files between PC, iPhone and Android.</p>
-    </main>
+    <ReceivePanel
+      info={info}
+      onCopy={(url) => navigator.clipboard.writeText(url)}
+      onOpenFolder={() => {
+        if (info) void revealItemInDir(info.dest);
+      }}
+    />
   );
 }
