@@ -98,12 +98,16 @@ fn adapters_for(names: &[String]) -> HashMap<String, Adapter> {
     sorted.sort();
     sorted.dedup();
 
-    let mut guard = cache.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut guard = cache
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     if guard.names != sorted && !guard.refreshing {
         guard.refreshing = true;
         std::thread::spawn(move || {
             let adapters = os_adapters();
-            let mut guard = cache.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            let mut guard = cache
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
             guard.names = sorted;
             guard.adapters = adapters;
             guard.refreshing = false;

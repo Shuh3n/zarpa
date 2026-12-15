@@ -18,11 +18,11 @@ Branch: `feat/ui-home-redesign` · Delivery: ask-on-risk · Runner: `cargo test 
 
 ## Tasks
 
-| ID | Specs | Route | Status | Commit |
-|----|-------|-------|--------|--------|
-| T1 | S6 (backend gate) | inline | done — RED (missing methods) → GREEN, `cargo test -p zarpa-server` ok | b979ce6 |
-| T2 | S1, S6 (home + nav), S2, S7, S8 | inline | done — 121 vitest ok | 3a335c9 |
-| T3 | S3, S4, S5, S9 | inline | done — Select/Checkbox RED → GREEN | c036820 |
+| ID  | Specs                           | Route  | Status                                                                | Commit  |
+| --- | ------------------------------- | ------ | --------------------------------------------------------------------- | ------- |
+| T1  | S6 (backend gate)               | inline | done — RED (missing methods) → GREEN, `cargo test -p zarpa-server` ok | b979ce6 |
+| T2  | S1, S6 (home + nav), S2, S7, S8 | inline | done — 121 vitest ok                                                  | 3a335c9 |
+| T3  | S3, S4, S5, S9                  | inline | done — Select/Checkbox RED → GREEN                                    | c036820 |
 
 Risk: T1 is item 2 (upload guard).
 
