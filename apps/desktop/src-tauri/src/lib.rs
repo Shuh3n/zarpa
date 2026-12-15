@@ -233,6 +233,7 @@ struct DeviceInfo {
 #[serde(rename_all = "camelCase")]
 struct AccessInfo {
     require_pin: bool,
+    receiving: bool,
     pin: String,
     devices: Vec<DeviceInfo>,
 }
@@ -242,6 +243,7 @@ fn access_info(state: State<'_, AppState>) -> AccessInfo {
     let access = &state.access;
     AccessInfo {
         require_pin: access.require_pin(),
+        receiving: access.receiving(),
         pin: access.pin(),
         devices: access
             .devices()
@@ -253,6 +255,17 @@ fn access_info(state: State<'_, AppState>) -> AccessInfo {
             })
             .collect(),
     }
+}
+
+/// Turns receiving on or off. Off refuses files for this PC; sending and the outbox still work.
+/// Turning it on issues a fresh PIN, so each receiving session starts its 30 s count anew.
+#[tauri::command]
+fn set_receiving(state: State<'_, AppState>, on: bool) -> bool {
+    if on {
+        state.access.renew_pin();
+    }
+    state.access.set_receiving(on);
+    on
 }
 
 #[tauri::command]
@@ -499,6 +512,8 @@ pub fn run() {
             let devices: Vec<Device> = json_file::read(&devices_file).unwrap_or_default();
             let access = Access::with_devices(devices);
             apply_access(&access, &settings);
+            // Receiving starts off: the user turns it on from the home screen.
+            access.set_receiving(false);
 
             let events = Events::new();
             let outbox = Outbox::new();
@@ -559,6 +574,7 @@ pub fn run() {
             qr_svg,
             access_info,
             renew_pin,
+            set_receiving,
             revoke_device,
             pending_requests,
             answer_request,

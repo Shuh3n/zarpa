@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { AppError } from "../../i18n/errors";
 import { useCallback, useEffect, useState } from "react";
 
-export type AddressKind = "iphoneUsb" | "network";
+export type AddressKind = "iphoneUsb" | "androidUsb" | "iphoneWifi" | "network";
 
 export interface Address {
   ip: string;

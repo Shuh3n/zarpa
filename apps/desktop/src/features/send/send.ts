@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
 import { useCallback, useEffect, useState } from "react";
 import type { Translate } from "../../i18n/I18n";
@@ -207,6 +208,54 @@ export function useSendJobs() {
 }
 
 /** Files the user picked, or null if they cancelled. */
+/** The phone page in its "files from this PC" view: downloads only, no upload controls. */
+export function downloadsUrl(url: string): string {
+  const u = new URL(url);
+  u.searchParams.set("view", "downloads");
+  return u.toString();
+}
+
+/** Files dragged from the system over the window, in CSS pixels from its top-left corner. */
+export type FileDropEvent =
+  | { type: "over"; x: number; y: number }
+  | { type: "drop"; x: number; y: number; paths: string[] }
+  | { type: "leave" };
+
+/**
+ * Listens to files dragged onto the window. The webview reports real paths (DOM drag events
+ * carry none), in physical pixels, so positions are scaled back to CSS pixels.
+ * Returns the function that stops listening.
+ */
+export function subscribeFileDrop(handler: (event: FileDropEvent) => void): () => void {
+  let unlisten: (() => void) | null = null;
+  let stopped = false;
+  let webview: ReturnType<typeof getCurrentWebview>;
+  try {
+    webview = getCurrentWebview();
+  } catch (err) {
+    // Not inside the Tauri window (a plain browser preview): the buttons still work.
+    console.warn("file drop unavailable", err);
+    return () => {};
+  }
+  void webview
+    .onDragDropEvent(({ payload }) => {
+      if (payload.type === "leave") return handler({ type: "leave" });
+      const scale = window.devicePixelRatio || 1;
+      const x = payload.position.x / scale;
+      const y = payload.position.y / scale;
+      if (payload.type === "drop") handler({ type: "drop", x, y, paths: payload.paths });
+      else handler({ type: "over", x, y });
+    })
+    .then((stop) => {
+      if (stopped) stop();
+      else unlisten = stop;
+    });
+  return () => {
+    stopped = true;
+    unlisten?.();
+  };
+}
+
 export async function pickFiles(): Promise<string[] | null> {
   const picked = await open({ multiple: true, directory: false });
   return Array.isArray(picked) && picked.length > 0 ? picked : null;

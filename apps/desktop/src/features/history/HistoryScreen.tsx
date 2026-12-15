@@ -2,7 +2,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { useI18n } from "../../i18n/I18n";
 import { formatBytes, formatDateTime } from "../../lib/format";
-import { Button, Modal } from "../../ui";
+import { Button, Icon, Modal, fileIcon } from "../../ui";
 import { transition } from "../../ui/motion";
 import type { HistoryEntry } from "./history";
 import "./HistoryScreen.css";
@@ -28,12 +28,18 @@ export function HistoryScreen({ entries, onShow, onClear }: HistoryScreenProps) 
       <header className="page__header">
         <h1 className="page__title">{t("historyTitle")}</h1>
         <Button variant="ghost" disabled={entries.length === 0} onClick={() => setConfirming(true)}>
+          <Icon name="trash" size={16} />
           {t("historyClear")}
         </Button>
       </header>
 
       {entries.length === 0 ? (
-        <p className="page__empty">{t("historyEmpty")}</p>
+        <div className="page__empty history__empty">
+          <span className="history__empty-icon" aria-hidden="true">
+            <Icon name="history" size={28} />
+          </span>
+          <p>{t("historyEmpty")}</p>
+        </div>
       ) : (
         <ul className="history">
           <AnimatePresence initial={false}>
@@ -47,11 +53,17 @@ export function HistoryScreen({ entries, onShow, onClear }: HistoryScreenProps) 
                 exit={{ opacity: 0 }}
                 transition={transition.base}
               >
+                <span className="history__icon" data-kind={fileIcon(entry.name)} aria-hidden="true">
+                  <Icon name={fileIcon(entry.name)} size={20} />
+                </span>
                 <div className="history__text">
                   <span className="history__name">{entry.name}</span>
                   <span className="history__meta">
                     <span>{formatBytes(entry.size)}</span>
-                    <span>{formatDateTime(entry.receivedAt, lang)}</span>
+                    <span className="history__when">
+                      <Icon name="history" size={13} />
+                      {formatDateTime(entry.receivedAt, lang)}
+                    </span>
                   </span>
                 </div>
                 <Button
@@ -60,6 +72,7 @@ export function HistoryScreen({ entries, onShow, onClear }: HistoryScreenProps) 
                   onClick={() => onShow(entry.path)}
                   aria-label={t("showInFolder", { name: entry.name })}
                 >
+                  <Icon name="folder" size={15} />
                   {t("show")}
                 </Button>
               </motion.li>

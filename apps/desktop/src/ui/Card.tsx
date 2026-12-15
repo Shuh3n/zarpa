@@ -1,9 +1,12 @@
 import { AnimatePresence, motion } from "motion/react";
 import { useId, useState, type ReactNode } from "react";
+import { Icon, type IconName } from "./Icon";
 import { transition } from "./motion";
 
 export interface CardProps {
   title: ReactNode;
+  /** Decorative icon before the title. */
+  icon?: IconName;
   subtitle?: ReactNode;
   /** Shown on the right of the header (buttons, badges). */
   actions?: ReactNode;
@@ -15,6 +18,7 @@ export interface CardProps {
 
 export function Card({
   title,
+  icon,
   subtitle,
   actions,
   expandable = false,
@@ -34,6 +38,11 @@ export function Card({
   return (
     <motion.section layout="position" className="card">
       <div className="card__header">
+        {icon && (
+          <span className="card__icon" aria-hidden="true">
+            <Icon name={icon} size={18} />
+          </span>
+        )}
         {expandable ? (
           <button
             type="button"

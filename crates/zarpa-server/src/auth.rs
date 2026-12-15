@@ -39,6 +39,8 @@ pub struct Device {
 
 struct AccessState {
     require_pin: bool,
+    /// Whether files may be uploaded to this PC. Relays and the outbox ignore it.
+    receiving: bool,
     pin: String,
     /// Paired devices by token.
     devices: HashMap<String, Device>,
@@ -71,6 +73,7 @@ impl Access {
     pub fn with_devices(devices: Vec<Device>) -> Self {
         let state = AccessState {
             require_pin: true,
+            receiving: true,
             pin: new_pin(),
             devices: devices.into_iter().map(|d| (d.token.clone(), d)).collect(),
             failures: 0,
@@ -117,6 +120,18 @@ impl Access {
 
     pub fn set_require_pin(&self, required: bool) {
         self.state().require_pin = required;
+        self.notify();
+    }
+
+    /// Whether this PC accepts files right now.
+    pub fn receiving(&self) -> bool {
+        self.state().receiving
+    }
+
+    /// Turns receiving on or off. While off, uploads to this PC are refused with
+    /// `notReceiving`; relays between devices, pairing and the outbox keep working.
+    pub fn set_receiving(&self, on: bool) {
+        self.state().receiving = on;
         self.notify();
     }
 
@@ -276,6 +291,21 @@ pub(crate) async fn require_token(
         next.run(request).await
     } else {
         json_error(StatusCode::UNAUTHORIZED, "unpaired")
+    }
+}
+
+/// Middleware for status and chunk uploads: refuses files for this PC while receiving is off.
+/// Runs after the relay check, so relays to another device pass through.
+pub(crate) async fn require_receiving(
+    State(access): State<Access>,
+    request: Request,
+    next: Next,
+) -> Response {
+    let relayed = request.extensions().get::<crate::relay::Relay>().is_some();
+    if relayed || access.receiving() {
+        next.run(request).await
+    } else {
+        json_error(StatusCode::FORBIDDEN, "notReceiving")
     }
 }
 

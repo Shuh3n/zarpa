@@ -16,7 +16,7 @@
   font-weight: 600;
 }
 
-.send__input {
+.send .send__input {
   width: 100%;
   box-sizing: border-box;
 }
@@ -116,26 +116,53 @@
   color: var(--c-muted);
 }
 
+/* The dot sits in a 24px box and its ripple grows inside that box, so nothing around it can
+   clip the animation. */
 .send__pulse {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+}
+
+.send__pulse::before,
+.send__pulse::after {
+  position: absolute;
+  border-radius: 50%;
+  content: "";
+}
+
+.send__pulse::before {
+  z-index: 1;
   width: 10px;
   height: 10px;
-  border-radius: 50%;
   background: var(--c-signal);
-  animation: send-pulse 1.4s var(--ease-out) infinite;
+}
+
+.send__pulse::after {
+  width: 24px;
+  height: 24px;
+  border: 2px solid var(--c-signal);
+  animation: send-pulse 1.6s var(--ease-out) infinite;
 }
 
 @keyframes send-pulse {
   0% {
-    box-shadow: 0 0 0 0 rgb(56 189 248 / 0.5);
+    opacity: 0.7;
+    transform: scale(0.4);
   }
   100% {
-    box-shadow: 0 0 0 12px rgb(56 189 248 / 0);
+    opacity: 0;
+    transform: scale(1);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .send__pulse {
+  .send__pulse::after {
     animation: none;
+    opacity: 0.3;
   }
 }
 
@@ -148,4 +175,228 @@
 .send__jobs-header {
   display: flex;
   justify-content: flex-end;
+}
+
+.send__steps {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  counter-reset: step;
+  list-style: none;
+}
+
+.send__steps li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  color: var(--c-text);
+  font-size: 14px;
+  line-height: 1.45;
+  counter-increment: step;
+}
+
+.send__steps li::before {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--c-surface-2);
+  color: var(--c-signal);
+  font: 700 12px/1 var(--font-mono);
+  content: counter(step);
+}
+
+.send__callout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--c-warning);
+  border-radius: var(--radius-md);
+  background: rgb(251 191 36 / 0.08);
+  color: var(--c-text);
+  font-size: 14px;
+}
+
+.send__callout > span {
+  flex: 1;
+  min-width: 200px;
+}
+
+.send__callout .icon {
+  color: var(--c-warning);
+}
+
+.send__devices {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.send__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.send__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border: 1px solid var(--c-border);
+  border-radius: 999px;
+  background: var(--c-surface-2);
+  font-size: 13px;
+}
+
+.send__chip .icon {
+  color: var(--c-signal);
+}
+
+/* The three ways to send, as cards in the Send hue. The chosen one is lit; its panel follows. */
+.send-modes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+@media (max-width: 720px) {
+  .send-modes {
+    grid-template-columns: 1fr;
+  }
+}
+
+.send-mode {
+  --tone-rgb: 255 90 31;
+
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 18px;
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius-lg);
+  background: var(--c-surface);
+  color: var(--c-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color var(--dur-base) var(--ease-out),
+    background var(--dur-base) var(--ease-out),
+    box-shadow var(--dur-base) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
+}
+
+.send-mode:hover {
+  border-color: rgb(var(--tone-rgb) / 0.45);
+  transform: translateY(-2px);
+}
+
+.send-mode:focus-visible {
+  outline: 2px solid var(--c-primary);
+  outline-offset: 2px;
+}
+
+.send-mode[aria-selected="true"] {
+  border-color: rgb(var(--tone-rgb) / 0.7);
+  background:
+    radial-gradient(120% 100% at 100% 0%, rgb(var(--tone-rgb) / 0.18), transparent 60%),
+    var(--c-surface);
+  box-shadow: 0 14px 32px -18px rgb(var(--tone-rgb) / 0.6);
+}
+
+.send-mode__route {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.send-mode__icon {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--c-surface-2);
+  color: var(--c-muted);
+  transition:
+    background var(--dur-base) var(--ease-out),
+    color var(--dur-base) var(--ease-out);
+}
+
+.send-mode[aria-selected="true"] .send-mode__icon {
+  background: rgb(var(--tone-rgb) / 0.16);
+  color: var(--c-primary);
+}
+
+.send-mode__arrow {
+  color: var(--c-muted);
+  font-weight: 700;
+}
+
+.send-mode__title {
+  font: 700 17px/1.2 var(--font-display);
+}
+
+.send-mode__hint {
+  color: var(--c-muted);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.send-panel {
+  padding: 18px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .send-mode:hover {
+    transform: none;
+  }
+}
+
+/* QR + PIN a phone uses to open the files this PC offers */
+.send-connect {
+  display: flex;
+  gap: 24px;
+  align-items: flex-start;
+  padding: 16px;
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius-md);
+  background: var(--c-bg);
+}
+
+.send-connect__text {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.send-connect__title {
+  font: 700 17px/1.2 var(--font-display);
+}
+
+.send-connect__url {
+  overflow-wrap: anywhere;
+  color: var(--c-signal);
+  font: 600 14px var(--font-mono);
+}
+
+@media (max-width: 640px) {
+  .send-connect {
+    flex-direction: column;
+    align-items: stretch;
+  }
 }

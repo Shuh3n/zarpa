@@ -1,13 +1,28 @@
 import { AnimatePresence, motion } from "motion/react";
-import { useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useI18n, type Translate } from "../../i18n/I18n";
 import { formatBytes } from "../../lib/format";
-import { Button, Card, Modal, ProgressBar, type ProgressStatus } from "../../ui";
-import { transition } from "../../ui/motion";
 import {
+  Button,
+  DropZone,
+  Icon,
+  Modal,
+  PinInput,
+  ProgressBar,
+  ScreenHeader,
+  type IconName,
+  type ProgressStatus,
+} from "../../ui";
+import type { MessageKey } from "../../i18n/messages";
+import type { PairedDevice } from "../settings/settings";
+import { transition } from "../../ui/motion";
+import { PinBadge, QrCode } from "../receive/ReceivePanel";
+import {
+  downloadsUrl,
   failureText,
   parseAddress,
   toFailure,
+  type FileDropEvent,
   type OutboxItem,
   type Peer,
   type SendFailure,
@@ -30,7 +45,43 @@ export interface SendScreenProps {
   onClearFinished: () => void;
   onOutboxAdd: () => void;
   onOutboxRemove: (id: string) => void;
+  /** Files dropped on the phones zone. */
+  onOutboxDrop: (paths: string[]) => void;
+  /** Devices paired with this PC: the phones that can send to each other through it. */
+  devices: PairedDevice[];
+  /** Whether this PC asks for a PIN; without it phones are anonymous and cannot relay. */
+  requirePin: boolean;
+  onOpenSettings: () => void;
+  /** Listens to files dragged onto the window; returns the function that stops listening. */
+  subscribeFileDrop?: (handler: (event: FileDropEvent) => void) => () => void;
+  /** This PC's page address for phones, or null when there is no network. */
+  connectUrl: string | null;
+  /** PIN a new phone must type, or null when no PIN is required. */
+  pin: string | null;
+  /** When the PIN was issued (ms since epoch), or null when it does not rotate. */
+  pinIssuedAt: number | null;
+  onRenewPin: () => void;
+  /** SVG markup of a QR code for a URL. */
+  qrSvg: (url: string) => Promise<string>;
+  /** Back to the home screen. */
+  onBack: () => void;
 }
+
+type Zone = "pc" | "phones";
+type Mode = "pc" | "phone" | "relay";
+
+/** The three ways to send, in order: what goes from where to where. */
+const MODES: { mode: Mode; title: MessageKey; hint: MessageKey; from: IconName; to: IconName }[] = [
+  { mode: "pc", title: "sendModePc", hint: "sendToPcHint", from: "monitor", to: "monitor" },
+  { mode: "phone", title: "sendModePhone", hint: "sendPhonesHint", from: "monitor", to: "devices" },
+  { mode: "relay", title: "sendModeRelay", hint: "sendRelayHint", from: "devices", to: "devices" },
+];
+
+const inside = (el: HTMLElement | null, x: number, y: number) => {
+  if (!el) return false;
+  const r = el.getBoundingClientRect();
+  return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+};
 
 /** What the user asked to send, kept while the PIN window is open. */
 interface Pending {
@@ -58,12 +109,29 @@ export function SendScreen({
   onClearFinished,
   onOutboxAdd,
   onOutboxRemove,
+  onOutboxDrop,
+  devices,
+  requirePin,
+  onOpenSettings,
+  subscribeFileDrop,
+  connectUrl,
+  pin,
+  pinIssuedAt,
+  onRenewPin,
+  qrSvg,
+  onBack,
 }: SendScreenProps) {
   const { t } = useI18n();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [address, setAddress] = useState("");
   const [failure, setFailure] = useState<SendFailure | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
+  const [noTargetDrop, setNoTargetDrop] = useState(false);
+  const [dragOver, setDragOver] = useState<Zone | null>(null);
+  const [mode, setMode] = useState<Mode>("pc");
+  const ids = useId();
+  const pcZone = useRef<HTMLDivElement>(null);
+  const phonesZone = useRef<HTMLDivElement>(null);
 
   const selected = peers.find((p) => p.id === selectedId && p.addresses.length > 0);
   const typed = parseAddress(address);
@@ -97,126 +165,202 @@ export function SendScreen({
 
   const hasFinished = jobs.some((job) => job.state !== "running");
 
+  // The listener lives as long as the screen; it reads the latest target through this ref.
+  const onDropRef = useRef<(zone: Zone, paths: string[]) => void>(() => {});
+  useLayoutEffect(() => {
+    onDropRef.current = (zone, paths) => {
+      if (zone === "phones") {
+        onOutboxDrop(paths);
+      } else if (target) {
+        setNoTargetDrop(false);
+        void start({ target, name: targetName, paths });
+      } else {
+        setNoTargetDrop(true);
+      }
+    };
+  });
+
+  useEffect(() => {
+    if (!subscribeFileDrop) return;
+    const zoneAt = (x: number, y: number): Zone | null =>
+      inside(pcZone.current, x, y) ? "pc" : inside(phonesZone.current, x, y) ? "phones" : null;
+    return subscribeFileDrop((event) => {
+      if (event.type === "leave") return setDragOver(null);
+      const zone = zoneAt(event.x, event.y);
+      if (event.type === "over") return setDragOver(zone);
+      setDragOver(null);
+      if (zone && event.paths.length > 0) onDropRef.current(zone, event.paths);
+    });
+  }, [subscribeFileDrop]);
+
   return (
     <main className="page">
-      <header className="page__header">
-        <h1 className="page__title">{t("sendTitle")}</h1>
-      </header>
+      <ScreenHeader
+        tone="send"
+        icon="send"
+        title={t("sendTitle")}
+        subtitle={t("homeSendHint")}
+        onBack={onBack}
+      />
 
-      <Card title={t("sendToPc")} subtitle={t("sendToPcHint")}>
-        <div className="send">
-          <PeerList peers={peers} selectedId={selected?.id ?? null} onChoose={choosePeer} />
+      <ModeTabs mode={mode} ids={ids} onChange={setMode} />
 
-          <label className="send__field">
-            <span className="send__label">{t("sendAddressLabel")}</span>
-            <input
-              className="setting__input send__input"
-              value={address}
-              placeholder={t("sendAddressPlaceholder")}
-              aria-invalid={addressInvalid}
-              spellCheck={false}
-              onChange={(e) => {
-                setAddress(e.target.value);
-                setSelectedId(null);
-              }}
-            />
-          </label>
-          {addressInvalid && <p className="setting__hint">{t("sendAddressInvalid")}</p>}
+      {mode === "pc" && (
+        <ModePanel mode="pc" ids={ids}>
+          <div className="send">
+            <PeerList peers={peers} selectedId={selected?.id ?? null} onChoose={choosePeer} />
 
-          <div className="send__actions">
-            <Button disabled={!target} onClick={() => void pick(onPickFiles)}>
-              {t("sendChooseFiles")}
-            </Button>
-            <Button variant="ghost" disabled={!target} onClick={() => void pick(onPickFolder)}>
-              {t("sendChooseFolder")}
-            </Button>
-            {!target && !addressInvalid && <span className="send__note">{t("sendNoTarget")}</span>}
-          </div>
+            <label className="send__field">
+              <span className="send__label">{t("sendAddressLabel")}</span>
+              <input
+                className="setting__input send__input"
+                value={address}
+                placeholder={t("sendAddressPlaceholder")}
+                aria-invalid={addressInvalid}
+                spellCheck={false}
+                onChange={(e) => {
+                  setAddress(e.target.value);
+                  setSelectedId(null);
+                }}
+              />
+            </label>
+            {addressInvalid && <p className="setting__hint">{t("sendAddressInvalid")}</p>}
 
-          <AnimatePresence initial={false}>
-            {failure && (
-              <motion.p
-                key="failure"
-                role="alert"
-                className="setting__error"
-                initial={{ opacity: 0, y: -4 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0 }}
-                transition={transition.base}
-              >
-                {failureText(t, failure)}
-              </motion.p>
+            <DropZone
+              ref={pcZone}
+              title={t("sendDropPcTitle")}
+              hint={target ? t("sendDropPcHint", { name: targetName }) : t("sendNoTarget")}
+              active={dragOver === "pc"}
+              disabled={!target}
+            >
+              <Button disabled={!target} onClick={() => void pick(onPickFiles)}>
+                {t("sendChooseFiles")}
+              </Button>
+              <Button variant="ghost" disabled={!target} onClick={() => void pick(onPickFolder)}>
+                {t("sendChooseFolder")}
+              </Button>
+            </DropZone>
+            {noTargetDrop && !target && (
+              <p role="alert" className="setting__hint">
+                {t("sendNoTarget")}
+              </p>
             )}
-          </AnimatePresence>
 
-          {jobs.length > 0 && (
-            <div className="send__jobs">
-              <div className="send__jobs-header">
-                <Button variant="ghost" size="sm" disabled={!hasFinished} onClick={onClearFinished}>
-                  {t("clearFinished")}
-                </Button>
+            <AnimatePresence initial={false}>
+              {failure && (
+                <motion.p
+                  key="failure"
+                  role="alert"
+                  className="setting__error"
+                  initial={{ opacity: 0, y: -4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0 }}
+                  transition={transition.base}
+                >
+                  {failureText(t, failure)}
+                </motion.p>
+              )}
+            </AnimatePresence>
+
+            {jobs.length > 0 && (
+              <div className="send__jobs">
+                <div className="send__jobs-header">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={!hasFinished}
+                    onClick={onClearFinished}
+                  >
+                    {t("clearFinished")}
+                  </Button>
+                </div>
+                <ul className="send__list">
+                  <AnimatePresence initial={false}>
+                    {jobs.map((job) => (
+                      <JobRow key={job.id} job={job} onCancel={onCancel} />
+                    ))}
+                  </AnimatePresence>
+                </ul>
               </div>
+            )}
+          </div>
+        </ModePanel>
+      )}
+
+      {mode === "phone" && (
+        <ModePanel mode="phone" ids={ids}>
+          <div className="send">
+            <PhoneConnect
+              url={connectUrl}
+              pin={pin}
+              pinIssuedAt={pinIssuedAt}
+              onRenewPin={onRenewPin}
+              qrSvg={qrSvg}
+            />
+            <ol className="send__steps" aria-label={t("sendStepsAria")}>
+              <li>{t("sendPhonesStep1")}</li>
+              <li>{t("sendPhonesStep2")}</li>
+              <li>{t("sendPhonesStep3")}</li>
+            </ol>
+            <DropZone
+              ref={phonesZone}
+              title={t("sendDropPhonesTitle")}
+              hint={t("sendDropPhonesHint")}
+              active={dragOver === "phones"}
+            >
+              <Button variant="ghost" onClick={onOutboxAdd}>
+                {t("sendPhonesAdd")}
+              </Button>
+            </DropZone>
+            {outbox.length === 0 ? (
+              <p className="send__note">{t("sendPhonesEmpty")}</p>
+            ) : (
               <ul className="send__list">
                 <AnimatePresence initial={false}>
-                  {jobs.map((job) => (
-                    <JobRow key={job.id} job={job} onCancel={onCancel} />
+                  {outbox.map((item) => (
+                    <motion.li
+                      key={item.id}
+                      layout
+                      className="send__item"
+                      initial={{ opacity: 0, y: 8 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0 }}
+                      transition={transition.base}
+                    >
+                      <div className="send__text">
+                        <span className="send__name">{item.name}</span>
+                        <span className="send__meta">
+                          {[
+                            formatBytes(item.size),
+                            item.from && t("sendFromDevice", { name: item.from }),
+                            item.forName && t("sendForDevice", { name: item.forName }),
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </span>
+                      </div>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        aria-label={t("sendRemoveAria", { name: item.name })}
+                        onClick={() => onOutboxRemove(item.id)}
+                      >
+                        {t("remove")}
+                      </Button>
+                    </motion.li>
                   ))}
                 </AnimatePresence>
               </ul>
-            </div>
-          )}
-        </div>
-      </Card>
-
-      <Card title={t("sendPhonesTitle")} subtitle={t("sendPhonesHint")} expandable defaultExpanded>
-        <div className="send">
-          <div className="send__actions">
-            <Button variant="ghost" onClick={onOutboxAdd}>
-              {t("sendPhonesAdd")}
-            </Button>
+            )}
           </div>
-          {outbox.length === 0 ? (
-            <p className="send__note">{t("sendPhonesEmpty")}</p>
-          ) : (
-            <ul className="send__list">
-              <AnimatePresence initial={false}>
-                {outbox.map((item) => (
-                  <motion.li
-                    key={item.id}
-                    layout
-                    className="send__item"
-                    initial={{ opacity: 0, y: 8 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0 }}
-                    transition={transition.base}
-                  >
-                    <div className="send__text">
-                      <span className="send__name">{item.name}</span>
-                      <span className="send__meta">
-                        {[
-                          formatBytes(item.size),
-                          item.from && t("sendFromDevice", { name: item.from }),
-                          item.forName && t("sendForDevice", { name: item.forName }),
-                        ]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </span>
-                    </div>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      aria-label={t("sendRemoveAria", { name: item.name })}
-                      onClick={() => onOutboxRemove(item.id)}
-                    >
-                      {t("remove")}
-                    </Button>
-                  </motion.li>
-                ))}
-              </AnimatePresence>
-            </ul>
-          )}
-        </div>
-      </Card>
+        </ModePanel>
+      )}
+
+      {mode === "relay" && (
+        <ModePanel mode="relay" ids={ids}>
+          <RelayGuide devices={devices} requirePin={requirePin} onOpenSettings={onOpenSettings} />
+        </ModePanel>
+      )}
 
       <PinModal
         pending={pending}
@@ -225,6 +369,178 @@ export function SendScreen({
         onPaired={(request) => start(request)}
       />
     </main>
+  );
+}
+
+/** The QR code (and PIN) a phone uses to open the files this PC offers. */
+function PhoneConnect({
+  url,
+  pin,
+  pinIssuedAt,
+  onRenewPin,
+  qrSvg,
+}: {
+  url: string | null;
+  pin: string | null;
+  pinIssuedAt: number | null;
+  onRenewPin: () => void;
+  qrSvg: (url: string) => Promise<string>;
+}) {
+  const { t } = useI18n();
+  const link = url ? downloadsUrl(url) : null;
+  return (
+    <div className="send-connect">
+      {link && <QrCode url={link} qrSvg={qrSvg} />}
+      <div className="send-connect__text">
+        <span className="send-connect__title">{t("sendConnectTitle")}</span>
+        {link ? (
+          <>
+            <p className="send__note">{t("sendConnectHint")}</p>
+            <code className="send-connect__url">{link}</code>
+          </>
+        ) : (
+          <p className="send__note">{t("noNetwork")}</p>
+        )}
+        {pin && <PinBadge pin={pin} issuedAt={pinIssuedAt} onRenew={onRenewPin} />}
+      </div>
+    </div>
+  );
+}
+
+/** The three ways to send as cards; picking one shows its panel. Arrow keys move between them. */
+function ModeTabs({
+  mode,
+  ids,
+  onChange,
+}: {
+  mode: Mode;
+  ids: string;
+  onChange: (mode: Mode) => void;
+}) {
+  const { t } = useI18n();
+  const refs = useRef<Record<Mode, HTMLButtonElement | null>>({
+    pc: null,
+    phone: null,
+    relay: null,
+  });
+
+  const move = (from: number, delta: number) => {
+    const next = MODES[(from + delta + MODES.length) % MODES.length].mode;
+    onChange(next);
+    refs.current[next]?.focus();
+  };
+
+  return (
+    <div className="send-modes" role="tablist" aria-label={t("sendModesAria")}>
+      {MODES.map((m, i) => {
+        const selected = m.mode === mode;
+        return (
+          <button
+            key={m.mode}
+            ref={(el) => {
+              refs.current[m.mode] = el;
+            }}
+            id={`${ids}-tab-${m.mode}`}
+            type="button"
+            role="tab"
+            className="send-mode"
+            aria-selected={selected}
+            aria-controls={`${ids}-panel-${m.mode}`}
+            aria-labelledby={`${ids}-title-${m.mode}`}
+            aria-describedby={`${ids}-hint-${m.mode}`}
+            tabIndex={selected ? 0 : -1}
+            onClick={() => onChange(m.mode)}
+            onKeyDown={(e) => {
+              if (e.key === "ArrowRight" || e.key === "ArrowDown") {
+                e.preventDefault();
+                move(i, 1);
+              } else if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
+                e.preventDefault();
+                move(i, -1);
+              }
+            }}
+          >
+            <span className="send-mode__route" aria-hidden="true">
+              <span className="send-mode__icon">
+                <Icon name={m.from} size={20} />
+              </span>
+              <span className="send-mode__arrow">→</span>
+              <span className="send-mode__icon">
+                <Icon name={m.to} size={20} />
+              </span>
+            </span>
+            <span id={`${ids}-title-${m.mode}`} className="send-mode__title">
+              {t(m.title)}
+            </span>
+            <span id={`${ids}-hint-${m.mode}`} className="send-mode__hint">
+              {t(m.hint)}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function ModePanel({ mode, ids, children }: { mode: Mode; ids: string; children: ReactNode }) {
+  return (
+    <motion.section
+      id={`${ids}-panel-${mode}`}
+      role="tabpanel"
+      aria-labelledby={`${ids}-title-${mode}`}
+      className="card send-panel"
+      initial={{ opacity: 0, y: 6 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={transition.base}
+    >
+      {children}
+    </motion.section>
+  );
+}
+
+/** How phone to phone works: this PC is the bridge, the sending phone picks the target. */
+function RelayGuide({
+  devices,
+  requirePin,
+  onOpenSettings,
+}: {
+  devices: PairedDevice[];
+  requirePin: boolean;
+  onOpenSettings: () => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <div className="send">
+      <ol className="send__steps" aria-label={t("sendStepsAria")}>
+        <li>{t("sendRelayStep1")}</li>
+        <li>{t("sendRelayStep2")}</li>
+        <li>{t("sendRelayStep3")}</li>
+      </ol>
+      {!requirePin ? (
+        <div className="send__callout" role="status">
+          <Icon name="lock" size={18} />
+          <span>{t("sendRelayPinOff")}</span>
+          <Button variant="ghost" size="sm" onClick={onOpenSettings}>
+            {t("sendRelayOpenSettings")}
+          </Button>
+        </div>
+      ) : (
+        <div className="send__devices">
+          <span className="send__label">{t("sendRelayDevices", { count: devices.length })}</span>
+          {devices.length > 0 && (
+            <ul className="send__chips">
+              {devices.map((d) => (
+                <li key={d.id} className="send__chip">
+                  <Icon name="devices" size={16} />
+                  {d.name}
+                </li>
+              ))}
+            </ul>
+          )}
+          {devices.length < 2 && <p className="send__note">{t("sendRelayNeedTwo")}</p>}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -303,7 +619,7 @@ function PinModal({
   };
 
   const submit = async () => {
-    if (!pending || pin.trim() === "" || busy) return;
+    if (!pending || pin.length < 6 || busy) return;
     setBusy(true);
     setError(null);
     try {
@@ -328,7 +644,7 @@ function PinModal({
           <Button variant="ghost" onClick={close}>
             {t("cancel")}
           </Button>
-          <Button disabled={pin.trim() === "" || busy} onClick={() => void submit()}>
+          <Button disabled={pin.length < 6 || busy} onClick={() => void submit()}>
             {t("sendPinConfirm")}
           </Button>
         </>
@@ -341,22 +657,13 @@ function PinModal({
           void submit();
         }}
       >
-        <label className="send__field">
-          <span className="send__label">{t("sendPinLabel")}</span>
-          <input
-            className="setting__input send__input"
-            value={pin}
-            inputMode="numeric"
-            autoComplete="off"
-            aria-invalid={error !== null}
-            onChange={(e) => setPin(e.target.value)}
-          />
-        </label>
-        {error && (
-          <p role="alert" className="setting__hint">
-            {failureText(t, error)}
-          </p>
-        )}
+        <PinInput
+          label={t("sendPinLabel")}
+          value={pin}
+          onChange={setPin}
+          autoFocus
+          error={error ? failureText(t, error) : undefined}
+        />
       </form>
     </Modal>
   );

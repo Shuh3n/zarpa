@@ -1,38 +1,50 @@
 //! The local addresses a phone or another PC can open to reach this PC.
 
+use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr};
+use std::sync::{Mutex, OnceLock};
 
 use serde::Serialize;
-use zarpa_core::link::{self, LinkKind};
+use zarpa_core::link::{self, Adapter, LinkKind, Medium};
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct Address {
     pub ip: String,
     pub url: String,
-    /// `iphoneUsb` or `network`.
+    /// `iphoneUsb`, `androidUsb`, `iphoneWifi` or `network`.
     pub kind: &'static str,
 }
 
-/// Current IPv4 addresses, iPhone USB first. Read on every call: cables come and go.
+/// Current IPv4 addresses, USB cables first. Read on every call: cables come and go.
 pub fn current(port: u16) -> Vec<Address> {
-    let ips = local_ip_address::list_afinet_netifas()
+    let interfaces: Vec<(String, Ipv4Addr)> = local_ip_address::list_afinet_netifas()
         .unwrap_or_default()
         .into_iter()
-        .filter_map(|(_, ip)| match ip {
-            IpAddr::V4(v4) => Some(v4),
+        .filter_map(|(name, ip)| match ip {
+            IpAddr::V4(v4) => Some((name, v4)),
             IpAddr::V6(_) => None,
-        });
-    reachable(ips, port)
+        })
+        .collect();
+    let names: Vec<String> = interfaces.iter().map(|(name, _)| name.clone()).collect();
+    let adapters = adapters_for(&names);
+    let found = interfaces.into_iter().map(|(name, ip)| {
+        let adapter = adapters
+            .get(&name)
+            .cloned()
+            .unwrap_or_else(|| adapter_from_name(&name));
+        (ip, adapter)
+    });
+    reachable(found, port)
 }
 
-fn reachable(ips: impl IntoIterator<Item = Ipv4Addr>, port: u16) -> Vec<Address> {
-    let mut found: Vec<(LinkKind, Ipv4Addr)> = ips
+fn reachable(found: impl IntoIterator<Item = (Ipv4Addr, Adapter)>, port: u16) -> Vec<Address> {
+    let mut found: Vec<(LinkKind, Ipv4Addr)> = found
         .into_iter()
-        .filter(|ip| !ip.is_loopback() && !ip.is_link_local() && !ip.is_unspecified())
-        .map(|ip| (link::classify(ip), ip))
+        .filter(|(ip, _)| !ip.is_loopback() && !ip.is_link_local() && !ip.is_unspecified())
+        .map(|(ip, adapter)| (link::classify(ip, &adapter), ip))
         .collect();
-    found.sort_by_key(|(kind, ip)| (*kind != LinkKind::IphoneUsb, *ip));
+    found.sort();
     found.dedup();
     found
         .into_iter()
@@ -41,8 +53,117 @@ fn reachable(ips: impl IntoIterator<Item = Ipv4Addr>, port: u16) -> Vec<Address>
             url: format!("http://{ip}:{port}"),
             kind: match kind {
                 LinkKind::IphoneUsb => "iphoneUsb",
+                LinkKind::AndroidUsb => "androidUsb",
+                LinkKind::IphoneWifi => "iphoneWifi",
                 LinkKind::Network => "network",
             },
+        })
+        .collect()
+}
+
+/// Best guess from the interface name alone: Windows names Wi-Fi adapters "Wi-Fi" or "WLAN",
+/// Linux names them `wl*`, and Linux names USB tethering `usb0` / `rndis0`.
+fn adapter_from_name(name: &str) -> Adapter {
+    let lower = name.to_ascii_lowercase();
+    let medium = if lower.starts_with("wi-fi") || lower.starts_with("wl") {
+        Medium::Wifi
+    } else {
+        Medium::Unknown
+    };
+    Adapter {
+        medium,
+        description: name.to_string(),
+    }
+}
+
+/// Medium and driver description per interface name, as the OS reports them.
+/// Asking the OS is slow (a process on Windows), so the answer is cached until the set of
+/// interfaces changes, and refreshed on a background thread; meanwhile names are guessed.
+fn adapters_for(names: &[String]) -> HashMap<String, Adapter> {
+    struct Cache {
+        names: Vec<String>,
+        adapters: HashMap<String, Adapter>,
+        refreshing: bool,
+    }
+    static CACHE: OnceLock<Mutex<Cache>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| {
+        Mutex::new(Cache {
+            names: Vec::new(),
+            adapters: HashMap::new(),
+            refreshing: false,
+        })
+    });
+
+    let mut sorted = names.to_vec();
+    sorted.sort();
+    sorted.dedup();
+
+    let mut guard = cache
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if guard.names != sorted && !guard.refreshing {
+        guard.refreshing = true;
+        std::thread::spawn(move || {
+            let adapters = os_adapters();
+            let mut guard = cache
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            guard.names = sorted;
+            guard.adapters = adapters;
+            guard.refreshing = false;
+        });
+    }
+    guard.adapters.clone()
+}
+
+#[cfg(windows)]
+fn os_adapters() -> HashMap<String, Adapter> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    const SCRIPT: &str = "[Console]::OutputEncoding = [Text.Encoding]::UTF8; \
+        Get-NetAdapter | ForEach-Object { \
+        [string]::Join([char]9, @($_.Name, $_.InterfaceDescription, $_.PhysicalMediaType)) }";
+    std::process::Command::new("powershell")
+        .args(["-NoProfile", "-NonInteractive", "-Command", SCRIPT])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .ok()
+        .filter(|out| out.status.success())
+        .map(|out| parse_net_adapters(&String::from_utf8_lossy(&out.stdout)))
+        .unwrap_or_default()
+}
+
+#[cfg(not(windows))]
+fn os_adapters() -> HashMap<String, Adapter> {
+    HashMap::new()
+}
+
+/// Parses `Name<TAB>InterfaceDescription<TAB>PhysicalMediaType` lines from `Get-NetAdapter`.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn parse_net_adapters(text: &str) -> HashMap<String, Adapter> {
+    text.lines()
+        .filter_map(|line| {
+            let mut fields = line.trim_end_matches('\r').split('\t');
+            let name = fields.next()?.trim();
+            let description = fields.next()?.trim();
+            let media = fields.next().unwrap_or("").trim();
+            if name.is_empty() {
+                return None;
+            }
+            let medium = if media.contains("802.11") {
+                Medium::Wifi
+            } else if media.contains("802.3") {
+                Medium::Wired
+            } else {
+                adapter_from_name(name).medium
+            };
+            Some((
+                name.to_string(),
+                Adapter {
+                    medium,
+                    description: description.to_string(),
+                },
+            ))
         })
         .collect()
 }
@@ -51,14 +172,18 @@ fn reachable(ips: impl IntoIterator<Item = Ipv4Addr>, port: u16) -> Vec<Address>
 mod tests {
     use super::*;
 
+    fn unknown(ip: Ipv4Addr) -> (Ipv4Addr, Adapter) {
+        (ip, Adapter::unknown())
+    }
+
     #[test]
     fn skips_loopback_and_link_local_and_puts_iphone_first() {
         let ips = [
-            Ipv4Addr::new(127, 0, 0, 1),
-            Ipv4Addr::new(192, 168, 1, 20),
-            Ipv4Addr::new(169, 254, 3, 4),
-            Ipv4Addr::new(172, 20, 10, 2),
-            Ipv4Addr::new(192, 168, 1, 20),
+            unknown(Ipv4Addr::new(127, 0, 0, 1)),
+            unknown(Ipv4Addr::new(192, 168, 1, 20)),
+            unknown(Ipv4Addr::new(169, 254, 3, 4)),
+            unknown(Ipv4Addr::new(172, 20, 10, 2)),
+            unknown(Ipv4Addr::new(192, 168, 1, 20)),
         ];
         let urls: Vec<_> = reachable(ips, 8000)
             .into_iter()
@@ -71,5 +196,62 @@ mod tests {
                 ("http://192.168.1.20:8000".to_string(), "network"),
             ]
         );
+    }
+
+    #[test]
+    fn labels_android_cable_and_iphone_wifi_and_puts_cables_first() {
+        let found = [
+            (
+                Ipv4Addr::new(172, 20, 10, 3),
+                Adapter {
+                    medium: Medium::Wifi,
+                    description: "Intel(R) Wi-Fi 6E AX211".into(),
+                },
+            ),
+            unknown(Ipv4Addr::new(192, 168, 1, 20)),
+            (
+                Ipv4Addr::new(192, 168, 42, 129),
+                Adapter {
+                    medium: Medium::Wired,
+                    description: "Remote NDIS based Internet Sharing Device".into(),
+                },
+            ),
+        ];
+        let kinds: Vec<_> = reachable(found, 8000)
+            .into_iter()
+            .map(|a| (a.ip, a.kind))
+            .collect();
+        assert_eq!(
+            kinds,
+            [
+                ("192.168.42.129".to_string(), "androidUsb"),
+                ("172.20.10.3".to_string(), "iphoneWifi"),
+                ("192.168.1.20".to_string(), "network"),
+            ]
+        );
+    }
+
+    #[test]
+    fn parses_get_net_adapter_output() {
+        let text = "Wi-Fi\tIntel(R) Wi-Fi 6E AX211 160MHz\tNative 802.11\r\n\
+                    Ethernet 3\tRemote NDIS based Internet Sharing Device\t802.3\r\n\
+                    Ethernet 4\tApple Mobile Device Ethernet\tUnspecified\r\n\
+                    \r\n";
+        let adapters = parse_net_adapters(text);
+        assert_eq!(adapters.len(), 3);
+        assert_eq!(adapters["Wi-Fi"].medium, Medium::Wifi);
+        assert_eq!(adapters["Ethernet 3"].medium, Medium::Wired);
+        assert_eq!(
+            adapters["Ethernet 3"].description,
+            "Remote NDIS based Internet Sharing Device"
+        );
+        assert_eq!(adapters["Ethernet 4"].medium, Medium::Unknown);
+    }
+
+    #[test]
+    fn guesses_wifi_from_the_interface_name() {
+        assert_eq!(adapter_from_name("Wi-Fi 2").medium, Medium::Wifi);
+        assert_eq!(adapter_from_name("wlan0").medium, Medium::Wifi);
+        assert_eq!(adapter_from_name("Ethernet").medium, Medium::Unknown);
     }
 }

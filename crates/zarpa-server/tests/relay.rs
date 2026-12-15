@@ -274,3 +274,55 @@ async fn ask_before_receiving_gates_a_relayed_upload() {
     );
     assert!(f.outbox.list().is_empty());
 }
+
+#[tokio::test]
+async fn uploads_to_the_pc_are_refused_while_receiving_is_off() {
+    let f = fixture();
+    f.access.set_receiving(false);
+    assert!(!f.access.receiving());
+
+    let (status, body) = upload(&f.app, Some(TOKEN_A), None, DATA).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(body, json!({"error": "notReceiving"}));
+    let (status, body) = json_of(
+        &f.app,
+        req(
+            "GET",
+            "/api/status?name=pic.bin&size=3",
+            Some(TOKEN_A),
+            &[],
+            b"",
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(body, json!({"error": "notReceiving"}));
+    assert!(!f.dir.path().join("inbox").join("pic.bin").exists());
+
+    f.access.set_receiving(true);
+    let (status, _) = upload(&f.app, Some(TOKEN_A), None, DATA).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        std::fs::read(f.dir.path().join("inbox").join("pic.bin")).unwrap(),
+        DATA
+    );
+}
+
+#[tokio::test]
+async fn relays_and_the_outbox_keep_working_while_receiving_is_off() {
+    let f = fixture();
+    f.access.set_receiving(false);
+    let (status, body) = upload(&f.app, Some(TOKEN_A), Some("b"), DATA).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(list(&f.app, TOKEN_B).await.len(), 1);
+}
+
+#[tokio::test]
+async fn receiving_is_on_by_default_and_changes_notify() {
+    let access = Access::with_devices(Vec::new());
+    assert!(access.receiving());
+    let mut changes = access.changes();
+    changes.borrow_and_update();
+    access.set_receiving(false);
+    assert!(changes.has_changed().unwrap());
+}

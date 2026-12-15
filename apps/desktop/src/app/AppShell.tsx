@@ -1,12 +1,14 @@
 import { motion } from "motion/react";
 import type { ReactNode } from "react";
 import { useI18n } from "../i18n/I18n";
+import { Icon, type IconName } from "../ui/Icon";
 import { transition } from "../ui/motion";
 import "./AppShell.css";
 
 export interface NavItem<K extends string> {
   key: K;
   label: string;
+  icon?: IconName;
 }
 
 interface AppShellProps<K extends string> {
@@ -36,6 +38,7 @@ export function AppShell<K extends string>({
               aria-current={item.key === active ? "page" : undefined}
               onClick={() => onNavigate(item.key)}
             >
+              {item.icon && <Icon name={item.icon} size={17} />}
               {item.label}
               {item.key === active && (
                 <motion.span

@@ -1,0 +1,156 @@
+.home {
+  display: flex;
+  flex-direction: column;
+  gap: 36px;
+  max-width: 880px;
+  min-height: 100%;
+  margin: 0 auto;
+  padding: 48px 32px;
+}
+
+.home__header {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.home__logo {
+  width: 56px;
+  height: 56px;
+}
+
+.home__title {
+  margin: 0;
+  font: 700 30px/1.1 var(--font-display);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.home__tagline {
+  margin: 4px 0 0;
+  color: var(--c-muted);
+}
+
+.home__choices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+}
+
+@media (max-width: 640px) {
+  .home__choices {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* One choice per thing Zarpa does. Each owns a hue: signal cyan receives, brand orange sends. */
+.choice {
+  --tone: var(--c-signal);
+  --tone-rgb: 34 211 238;
+
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  min-height: 240px;
+  padding: 28px;
+  overflow: hidden;
+  border: 1px solid rgb(var(--tone-rgb) / 0.28);
+  border-radius: var(--radius-lg);
+  background:
+    radial-gradient(120% 90% at 100% 0%, rgb(var(--tone-rgb) / 0.2), transparent 60%),
+    var(--c-surface);
+  color: var(--c-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  box-shadow: 0 2px 6px -2px rgb(0 0 0 / 0.4);
+  transition:
+    border-color var(--dur-base) var(--ease-out),
+    box-shadow var(--dur-base) var(--ease-out);
+}
+
+.choice--send {
+  --tone: var(--c-primary);
+  --tone-rgb: 255 90 31;
+}
+
+.choice:hover {
+  border-color: rgb(var(--tone-rgb) / 0.6);
+  box-shadow: 0 18px 40px -18px rgb(var(--tone-rgb) / 0.55);
+}
+
+.choice:focus-visible {
+  outline-color: var(--tone);
+}
+
+.choice__icon {
+  display: grid;
+  place-items: center;
+  width: 60px;
+  height: 60px;
+  border-radius: 18px;
+  background: rgb(var(--tone-rgb) / 0.16);
+  color: var(--tone);
+}
+
+.choice__title {
+  margin-top: 28px;
+  font: 700 26px/1.1 var(--font-display);
+}
+
+.choice__hint {
+  max-width: 32ch;
+  color: rgb(232 236 243 / 0.72);
+}
+
+.choice__foot {
+  margin-top: auto;
+  padding-top: 16px;
+}
+
+.home__status {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--c-surface-2);
+  color: var(--c-muted);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  transition:
+    background-color var(--dur-base) var(--ease-out),
+    color var(--dur-base) var(--ease-out);
+}
+
+.home__status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.home__status--on {
+  background: rgb(34 211 238 / 0.14);
+  color: var(--c-signal);
+}
+
+.home__status--on .home__status-dot {
+  animation: home-blink 1.6s var(--ease-in-out) infinite;
+}
+
+@keyframes home-blink {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .home__status--on .home__status-dot {
+    animation: none;
+  }
+}

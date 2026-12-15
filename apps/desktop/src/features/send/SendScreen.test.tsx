@@ -1,9 +1,9 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "../../i18n/I18n";
 import { SendScreen, type SendScreenProps } from "./SendScreen";
-import type { Peer, SendJob } from "./send";
+import type { FileDropEvent, Peer, SendJob } from "./send";
 
 const peers: Peer[] = [
   { id: "p1", name: "SALA-PC", addresses: ["192.168.1.7", "fd00::2"], port: 8000 },
@@ -25,6 +25,7 @@ const job: SendJob = {
 function setup(overrides: Partial<SendScreenProps> = {}) {
   const props: SendScreenProps = {
     peers,
+    onBack: vi.fn(),
     jobs: [],
     outbox: [],
     onPickFiles: vi.fn().mockResolvedValue(["C:\\a.txt", "C:\\b.txt"]),
@@ -35,6 +36,15 @@ function setup(overrides: Partial<SendScreenProps> = {}) {
     onClearFinished: vi.fn(),
     onOutboxAdd: vi.fn(),
     onOutboxRemove: vi.fn(),
+    onOutboxDrop: vi.fn(),
+    devices: [],
+    requirePin: true,
+    onOpenSettings: vi.fn(),
+    connectUrl: "http://192.168.1.7:8000/",
+    pin: null,
+    pinIssuedAt: null,
+    onRenewPin: vi.fn(),
+    qrSvg: vi.fn().mockResolvedValue("<svg/>"),
     ...overrides,
   };
   render(
@@ -45,7 +55,48 @@ function setup(overrides: Partial<SendScreenProps> = {}) {
   return props;
 }
 
+const openMode = (name: string) => userEvent.click(screen.getByRole("tab", { name }));
+
 describe("SendScreen", () => {
+  it("offers the three ways to send as cards, PC to PC first", async () => {
+    setup();
+    expect(screen.getAllByRole("tab")).toHaveLength(3);
+    expect(screen.getByRole("tab", { name: "PC to PC" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "PC to phone" })).toHaveAttribute(
+      "aria-selected",
+      "false",
+    );
+    expect(screen.getByRole("tab", { name: "Phone to phone" })).toBeInTheDocument();
+    expect(screen.getByRole("tabpanel", { name: "PC to PC" })).toBeInTheDocument();
+
+    await openMode("Phone to phone");
+    expect(screen.getByRole("tabpanel", { name: "Phone to phone" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Choose files" })).not.toBeInTheDocument();
+  });
+
+  it("moves between the cards with the arrow keys", async () => {
+    setup();
+    screen.getByRole("tab", { name: "PC to PC" }).focus();
+    await userEvent.keyboard("{ArrowRight}");
+    expect(screen.getByRole("tab", { name: "PC to phone" })).toHaveFocus();
+    expect(screen.getByRole("tab", { name: "PC to phone" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await userEvent.keyboard("{ArrowLeft}{ArrowLeft}");
+    expect(screen.getByRole("tab", { name: "Phone to phone" })).toHaveFocus();
+  });
+
+  it("has a header and goes back to the home screen", async () => {
+    const props = setup();
+    expect(screen.getByRole("heading", { name: "Send" })).toBeInTheDocument();
+    expect(
+      screen.getByText("Send files to another PC or offer them to your phone."),
+    ).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(props.onBack).toHaveBeenCalledTimes(1);
+  });
+
   it("lists the PCs found with their address", () => {
     setup();
     expect(screen.getByRole("button", { name: "Send to SALA-PC" })).toHaveTextContent(
@@ -173,7 +224,11 @@ describe("SendScreen", () => {
         { ...job, id: "job-3", state: "finished", fileState: "done", position: 5, sent: 1024 },
       ],
     });
-    expect(screen.getByText("The other PC did not accept the files.")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "The other PC did not accept the files. Make sure Receive is turned on there.",
+      ),
+    ).toBeInTheDocument();
     expect(screen.getByText("Finished")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Cancel" })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Clear finished" }));
@@ -184,7 +239,8 @@ describe("SendScreen", () => {
     const props = setup({
       outbox: [{ id: "o1", name: "movie.mkv", size: 2048 }],
     });
-    expect(screen.getByText(/downloads section of the phone page/)).toBeInTheDocument();
+    await openMode("PC to phone");
+    expect(screen.getByText("Scan the QR code with the phone. No app needed.")).toBeInTheDocument();
     expect(screen.getByText("movie.mkv")).toBeInTheDocument();
     expect(screen.getByText("2.0 KB")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Add files" }));
@@ -193,11 +249,132 @@ describe("SendScreen", () => {
     expect(props.onOutboxRemove).toHaveBeenCalledWith("o1");
   });
 
-  it("shows who a relayed file is from and for", () => {
+  it("shows who a relayed file is from and for", async () => {
     setup({
       outbox: [{ id: "r1", name: "photo.jpg", size: 2048, from: "Ana", forName: "Luis" }],
     });
+    await openMode("PC to phone");
     expect(screen.getByText("2.0 KB · From Ana · For Luis")).toBeInTheDocument();
+  });
+
+  it("shows the PIN as six boxes", async () => {
+    const onSend = vi.fn().mockRejectedValue({ kind: "unpaired" });
+    setup({ onSend });
+    await userEvent.click(screen.getByRole("button", { name: "Send to SALA-PC" }));
+    await userEvent.click(screen.getByRole("button", { name: "Choose files" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.querySelectorAll(".pin-input__cell")).toHaveLength(6);
+  });
+
+  describe("dropping files", () => {
+    let emit: (event: FileDropEvent) => void = () => {};
+    const subscribeFileDrop = (handler: (event: FileDropEvent) => void) => {
+      emit = handler;
+      return () => {};
+    };
+    const place = (name: string, top: number) => {
+      const zone = screen.getByRole("group", { name });
+      zone.getBoundingClientRect = () =>
+        ({ left: 0, right: 400, top, bottom: top + 100, width: 400, height: 100 }) as DOMRect;
+    };
+
+    it("sends files dropped on the PC zone to the selected PC", async () => {
+      const props = setup({ subscribeFileDrop });
+      place("Drop files to send them to the PC", 0);
+      await userEvent.click(screen.getByRole("button", { name: "Send to SALA-PC" }));
+      act(() => emit({ type: "over", x: 10, y: 50 }));
+      expect(
+        screen.getByRole("group", { name: "Drop files to send them to the PC" }),
+      ).toHaveAttribute("data-active", "true");
+      act(() => emit({ type: "drop", x: 10, y: 50, paths: ["C:\\pics"] }));
+      const target = { peerId: "p1", address: "192.168.1.7", port: 8000 };
+      await waitFor(() => expect(props.onSend).toHaveBeenCalledWith(target, ["C:\\pics"]));
+      expect(props.onOutboxDrop).not.toHaveBeenCalled();
+    });
+
+    it("says to pick a PC first when none is selected", () => {
+      const props = setup({ subscribeFileDrop });
+      place("Drop files to send them to the PC", 0);
+      act(() => emit({ type: "drop", x: 10, y: 50, paths: ["C:\\a.txt"] }));
+      expect(props.onSend).not.toHaveBeenCalled();
+      expect(screen.getByRole("alert")).toHaveTextContent("Pick a PC or type its address first.");
+    });
+
+    it("offers files dropped on the phone zone to phones", async () => {
+      const props = setup({ subscribeFileDrop });
+      await openMode("PC to phone");
+      place("Drop files to offer them to phones", 200);
+      act(() => emit({ type: "drop", x: 10, y: 250, paths: ["C:\\a.txt"] }));
+      expect(props.onOutboxDrop).toHaveBeenCalledWith(["C:\\a.txt"]);
+      expect(props.onSend).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("connecting a phone to download", () => {
+    it("shows a QR code that opens the PC's files on the phone", async () => {
+      const props = setup();
+      await openMode("PC to phone");
+      const qr = await screen.findByRole("img", {
+        name: "QR code for http://192.168.1.7:8000/?view=downloads",
+      });
+      expect(qr).toBeInTheDocument();
+      expect(props.qrSvg).toHaveBeenCalledWith("http://192.168.1.7:8000/?view=downloads");
+      expect(screen.getByText("http://192.168.1.7:8000/?view=downloads")).toBeInTheDocument();
+      expect(screen.getByText(/Scan it with the phone's camera/)).toBeInTheDocument();
+      expect(screen.queryByText("PIN to pair")).not.toBeInTheDocument();
+    });
+
+    it("shows the PIN the phone must type when one is required", async () => {
+      const props = setup({ pin: "482913", pinIssuedAt: Date.now() });
+      await openMode("PC to phone");
+      expect(screen.getByText("PIN to pair")).toBeInTheDocument();
+      expect(screen.getByText("482 913")).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "New PIN" }));
+      expect(props.onRenewPin).toHaveBeenCalled();
+    });
+
+    it("says why there is no QR code without a network", async () => {
+      setup({ connectUrl: null });
+      await openMode("PC to phone");
+      expect(screen.queryByRole("img")).not.toBeInTheDocument();
+      expect(screen.getByText(/No network found/)).toBeInTheDocument();
+    });
+  });
+
+  describe("phone to phone", () => {
+    const devices = [
+      { id: "d1", name: "Ana's phone", pairedAt: 1 },
+      { id: "d2", name: "Luis's phone", pairedAt: 2 },
+    ];
+
+    it("explains the bridge and lists the paired devices", async () => {
+      setup({ devices });
+      await openMode("Phone to phone");
+      expect(
+        screen.getByText(/choose the other phone under “Send to another device”/),
+      ).toBeInTheDocument();
+      expect(screen.getByText("Paired devices (2)")).toBeInTheDocument();
+      expect(screen.getByText("Ana's phone")).toBeInTheDocument();
+      expect(screen.getByText("Luis's phone")).toBeInTheDocument();
+      expect(screen.queryByText(/Pair at least two phones/)).not.toBeInTheDocument();
+    });
+
+    it("says two phones are needed", async () => {
+      setup({ devices: devices.slice(0, 1) });
+      await openMode("Phone to phone");
+      expect(
+        screen.getByText("Pair at least two phones to send between them."),
+      ).toBeInTheDocument();
+    });
+
+    it("warns when the PIN is off and opens Settings", async () => {
+      const props = setup({ devices, requirePin: false });
+      await openMode("Phone to phone");
+      expect(screen.getByText(/Turn on “Require PIN” in Settings/)).toBeInTheDocument();
+      expect(screen.queryByText("Paired devices (2)")).not.toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Open Settings" }));
+      expect(props.onOpenSettings).toHaveBeenCalled();
+    });
   });
 
   it("speaks Spanish", () => {
@@ -206,7 +383,9 @@ describe("SendScreen", () => {
       setup({ peers: [] });
       expect(screen.getByText("Buscando PCs en tu red…")).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Elegir carpeta" })).toBeInTheDocument();
-      expect(screen.getByText("Para teléfonos")).toBeInTheDocument();
+      expect(screen.getByRole("tab", { name: "PC a PC" })).toBeInTheDocument();
+      expect(screen.getByRole("tab", { name: "PC a teléfono" })).toBeInTheDocument();
+      expect(screen.getByRole("tab", { name: "Teléfono a teléfono" })).toBeInTheDocument();
     } finally {
       localStorage.removeItem("zarpa.language");
     }

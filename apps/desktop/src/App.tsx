@@ -2,15 +2,17 @@ import { invoke } from "@tauri-apps/api/core";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { useCallback, useEffect, useState } from "react";
 import { AppShell, type NavItem } from "./app/AppShell";
-import { Gallery } from "./features/gallery/Gallery";
 import { useHistory } from "./features/history/history";
+import { HomeScreen } from "./features/home/HomeScreen";
 import { HistoryScreen } from "./features/history/HistoryScreen";
 import { IncomingRequestModal } from "./features/receive/IncomingRequestModal";
 import { useIncomingRequests } from "./features/receive/incomingRequests";
+import { usePinRotation } from "./features/receive/pinRotation";
 import { ReceivePanel } from "./features/receive/ReceivePanel";
 import {
   pickFiles,
   pickFolderToSend,
+  subscribeFileDrop,
   useOutbox,
   usePeers,
   useSendJobs,
@@ -25,7 +27,8 @@ import { I18nProvider, useI18n } from "./i18n/I18n";
 import { formatBytes } from "./lib/format";
 import { Screen, ToastProvider, useToast } from "./ui";
 
-type ScreenKey = "receive" | "send" | "history" | "settings" | "gallery";
+type ScreenKey = "home" | "receive" | "send" | "history" | "settings";
+type NavKey = "home" | "history" | "settings";
 
 const qrSvg = (text: string) => invoke<string>("qr_svg", { text });
 const showFile = (path: string) => void revealItemInDir(path);
@@ -42,20 +45,25 @@ export default function App() {
 
 /** Container: wires Tauri data and actions into the screens. */
 function Screens() {
-  const [screen, setScreen] = useState<ScreenKey>("receive");
+  const [screen, setScreen] = useState<ScreenKey>("home");
   const toast = useToast();
   const { t } = useI18n();
-  const nav: NavItem<ScreenKey>[] = [
-    { key: "receive", label: t("navReceive") },
-    { key: "send", label: t("navSend") },
-    { key: "history", label: t("navHistory") },
-    { key: "settings", label: t("navSettings") },
-    ...(import.meta.env.DEV ? [{ key: "gallery" as const, label: t("navDesign") }] : []),
+  // Receive and Send open from the home screen, so they live under its tab.
+  const nav: NavItem<NavKey>[] = [
+    { key: "home", label: t("navHome"), icon: "home" },
+    { key: "history", label: t("navHistory"), icon: "history" },
+    { key: "settings", label: t("navSettings"), icon: "settings" },
   ];
+  const activeNav: NavKey = screen === "receive" || screen === "send" ? "home" : screen;
   const { info, refresh } = useServerInfo();
   const { entries, clear } = useHistory();
   const { settings, save } = useSettings();
-  const { access, renewPin, revoke } = useAccess();
+  const { access, pinIssuedAt, renewPin, revoke, setReceiving } = useAccess();
+  const receiving = access?.receiving ?? false;
+  const pin = access?.requirePin ? access.pin : null;
+  // The PIN rotates while it can be on screen: receiving, or the Send screen (its QR for phones).
+  const pinShown = pin !== null && (receiving || screen === "send");
+  usePinRotation(pinIssuedAt, pinShown, renewPin);
   const { requests, answer } = useIncomingRequests();
   const peers = usePeers();
   const outbox = useOutbox();
@@ -89,6 +97,15 @@ function Screens() {
     }
   };
 
+  const dropToOutbox = async (paths: string[]) => {
+    try {
+      await outbox.add(paths);
+    } catch (err) {
+      console.warn("outbox_add failed", err);
+      toast({ title: t("sendPhonesDropFailed"), tone: "warning" });
+    }
+  };
+
   const onTransfer = useCallback(
     (event: TransferEvent) => {
       if (event.type === "completed") {
@@ -103,6 +120,24 @@ function Screens() {
   );
   const { transfers, clearFinished } = useTransfers(onTransfer);
 
+  const startReceiving = async () => {
+    try {
+      await setReceiving(true);
+      setScreen("receive");
+    } catch (err) {
+      console.warn("set_receiving failed", err);
+    }
+  };
+
+  const stopReceiving = async () => {
+    try {
+      await setReceiving(false);
+      setScreen("home");
+    } catch (err) {
+      console.warn("set_receiving failed", err);
+    }
+  };
+
   const saveSettings = async (next: Settings) => {
     const restarts = settings?.dest !== next.dest || settings?.port !== next.port;
     await save(next);
@@ -115,8 +150,15 @@ function Screens() {
   };
 
   return (
-    <AppShell items={nav} active={screen} onNavigate={setScreen}>
+    <AppShell items={nav} active={activeNav} onNavigate={setScreen}>
       <Screen screenKey={screen}>
+        {screen === "home" && (
+          <HomeScreen
+            receiving={receiving}
+            onReceive={() => void startReceiving()}
+            onSend={() => setScreen("send")}
+          />
+        )}
         {screen === "receive" && (
           <ReceivePanel
             info={info}
@@ -127,8 +169,11 @@ function Screens() {
             }}
             onShowFile={showFile}
             onClearFinished={clearFinished}
-            pin={access?.requirePin ? access.pin : null}
+            pin={pin}
+            pinIssuedAt={receiving ? pinIssuedAt : null}
             onRenewPin={renewPin}
+            onStop={() => void stopReceiving()}
+            onBack={() => setScreen("home")}
             qrSvg={qrSvg}
           />
         )}
@@ -145,6 +190,17 @@ function Screens() {
             onClearFinished={sendJobs.clearFinished}
             onOutboxAdd={() => void addToOutbox()}
             onOutboxRemove={(id) => void outbox.remove(id)}
+            onOutboxDrop={(paths) => void dropToOutbox(paths)}
+            devices={access?.devices ?? []}
+            requirePin={access?.requirePin ?? true}
+            onOpenSettings={() => setScreen("settings")}
+            subscribeFileDrop={subscribeFileDrop}
+            connectUrl={info?.addresses[0]?.url ?? null}
+            pin={pin}
+            pinIssuedAt={pinShown ? pinIssuedAt : null}
+            onRenewPin={renewPin}
+            qrSvg={qrSvg}
+            onBack={() => setScreen("home")}
           />
         )}
         {screen === "history" && (
@@ -166,7 +222,6 @@ function Screens() {
             }}
           />
         )}
-        {screen === "gallery" && <Gallery />}
       </Screen>
       <IncomingRequestModal request={requests[0] ?? null} onAnswer={answer} />
     </AppShell>

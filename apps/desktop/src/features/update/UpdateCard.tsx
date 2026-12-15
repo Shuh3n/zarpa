@@ -16,6 +16,7 @@ export function UpdateCard({ currentVersion, state, onCheck, onInstall }: Update
 
   return (
     <Card
+      icon="update"
       title={t("updatesTitle")}
       subtitle={currentVersion ? t("updatesVersion", { version: currentVersion }) : undefined}
     >

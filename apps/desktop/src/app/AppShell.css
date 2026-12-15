@@ -13,6 +13,9 @@
 
 .shell__tab {
   position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   padding: 10px 14px 12px;
   border: 0;
   background: none;

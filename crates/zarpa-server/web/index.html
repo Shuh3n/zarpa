@@ -183,22 +183,57 @@
         gap: 12px;
         margin-top: 8px;
       }
-      #pin {
+      .pin-boxes {
+        position: relative;
+        display: grid;
+        grid-template-columns: repeat(6, 1fr);
+        gap: 8px;
         width: 100%;
-        padding: 14px;
-        border: 1px solid var(--c-border);
+        max-width: 360px;
+        margin: 0 auto;
+      }
+      #pin {
+        position: absolute;
+        inset: 0;
+        z-index: 1;
+        width: 100%;
+        padding: 0;
+        border: 0;
+        background: transparent;
+        color: transparent;
+        caret-color: transparent;
+        font-size: 16px;
+        outline: none;
+      }
+      #pin::selection {
+        background: transparent;
+      }
+      .pin-cell {
+        display: grid;
+        place-items: center;
+        aspect-ratio: 4 / 5;
+        border: 2px solid var(--c-border);
         border-radius: var(--radius-md);
         background: var(--c-surface);
         color: var(--c-text);
-        font-family: var(--font-mono);
-        font-size: 28px;
-        letter-spacing: 0.3em;
-        text-align: center;
-        transition: border-color var(--dur-base) var(--ease-out);
+        font: 700 28px var(--font-mono);
+        transition:
+          border-color var(--dur-base) var(--ease-out),
+          box-shadow var(--dur-base) var(--ease-out);
       }
-      #pin:focus {
+      .pin-cell.active {
         border-color: var(--c-signal);
-        outline: none;
+        box-shadow: 0 0 0 4px rgb(34 211 238 / 0.2);
+      }
+      .pin-boxes.invalid .pin-cell {
+        border-color: var(--c-danger);
+      }
+      #pin-label {
+        display: block;
+        margin-bottom: 8px;
+        color: var(--c-muted);
+        font-size: 14px;
+        text-align: center;
       }
       #pair-form button {
         border: 0;
@@ -224,10 +259,32 @@
         border-color: var(--c-signal);
         outline: none;
       }
+      #target-hint {
+        margin: -8px 0 16px;
+        font-size: 13px;
+      }
       .dl .from {
         display: block;
         color: var(--c-muted);
         font-size: 12px;
+      }
+      /* Opened from the PC's Send screen: only the files the PC offers. */
+      .view-downloads #target,
+      .view-downloads #target-hint,
+      .view-downloads .btns,
+      .view-downloads #drop,
+      .view-downloads #total,
+      .view-downloads #list {
+        display: none;
+      }
+      .view-downloads #downloads {
+        margin-top: 0;
+      }
+      #to-upload {
+        display: inline-block;
+        margin-top: 20px;
+        color: var(--c-signal);
+        font-size: 14px;
       }
       #downloads {
         margin-top: 28px;
@@ -299,25 +356,34 @@
     <section id="pair" class="pane" hidden>
       <p class="hint" data-i18n="pairHint">Type the PIN shown on the PC (Zarpa, Receive screen).</p>
       <form id="pair-form">
-        <input
-          id="pin"
-          inputmode="numeric"
-          autocomplete="one-time-code"
-          maxlength="7"
-          placeholder="000 000"
-          data-i18n-label="pinLabel"
-          aria-label="PIN"
-          required
-        />
+        <label id="pin-label" for="pin" data-i18n="pinLabel">PIN</label>
+        <div class="pin-boxes" id="pin-boxes">
+          <input
+            id="pin"
+            inputmode="numeric"
+            autocomplete="one-time-code"
+            maxlength="12"
+            spellcheck="false"
+            aria-describedby="pair-msg"
+            required
+          />
+          <span class="pin-cell" aria-hidden="true"></span>
+          <span class="pin-cell" aria-hidden="true"></span>
+          <span class="pin-cell" aria-hidden="true"></span>
+          <span class="pin-cell" aria-hidden="true"></span>
+          <span class="pin-cell" aria-hidden="true"></span>
+          <span class="pin-cell" aria-hidden="true"></span>
+        </div>
         <button class="btn" type="submit" data-i18n="pair">Pair</button>
         <p id="pair-msg" role="alert"></p>
       </form>
     </section>
     <section id="send" class="pane" hidden>
-      <label id="target" hidden
+      <label id="target"
         ><span data-i18n="sendTo">Send to another device</span>
-        <select id="target-select"></select>
+        <select id="target-select" aria-describedby="target-hint"></select>
       </label>
+      <p id="target-hint" class="hint" aria-live="polite"></p>
       <div class="btns">
         <label class="btn"
           ><span data-i18n="files">Choose files</span><input id="f" type="file" multiple
@@ -333,7 +399,9 @@
       <div id="downloads" hidden>
         <h2 data-i18n="downloads">Downloads from the PC</h2>
         <div id="downloads-list"></div>
+        <p id="downloads-empty" class="hint" hidden></p>
       </div>
+      <a id="to-upload" href="/" hidden></a>
     </section>
     <script>
       const $ = (s) => document.querySelector(s);
@@ -362,11 +430,20 @@
           unpaired: "The PC no longer accepts this device. Pair it again.",
           diskFull: "The PC's disk is full.",
           offline: "Cannot reach the PC. Check the cable or the network.",
-          notAccepted: "The PC did not accept the files.",
+          notAccepted: "The PC did not accept the files. Make sure Receive is turned on there.",
           notSent: "not sent",
           downloads: "Downloads from the PC",
           sendTo: "Send to another device",
           thisPc: "This PC",
+          viewTitle: "Files from this PC",
+          viewHint: "Tap a file to download it. The list updates on its own.",
+          viewPairHint: "Type the PIN shown on the PC (Zarpa, Send → PC to phone).",
+          viewEmpty: "No files yet. On the PC, add them in Send → PC to phone.",
+          toUpload: "Send files to this PC instead",
+          relayNone:
+            "To send to another phone, open this page on it and pair it with the same PC. The PC must ask for a PIN.",
+          relayHow: "Pick a phone and the files wait for it in its “Downloads from the PC”.",
+          relayToPc: "Files go to this PC. Pick another phone to send to it through the PC.",
           fromDevice: "From {name}",
           unknownDevice: "That device is no longer paired.",
           nameTaken: "The PC already has another file with this name. Rename it and try again.",
@@ -395,11 +472,21 @@
           unpaired: "El PC ya no acepta este dispositivo. Vincúlalo de nuevo.",
           diskFull: "El disco del PC está lleno.",
           offline: "No se puede llegar al PC. Revisa el cable o la red.",
-          notAccepted: "El PC no aceptó los archivos.",
+          notAccepted: "El PC no aceptó los archivos. Revisa que tenga Recibir activado.",
           notSent: "no enviado",
           downloads: "Descargas del PC",
           sendTo: "Enviar a otro dispositivo",
           thisPc: "Este PC",
+          viewTitle: "Archivos de este PC",
+          viewHint: "Toca un archivo para descargarlo. La lista se actualiza sola.",
+          viewPairHint: "Escribe el PIN que muestra el PC (Zarpa, Enviar → PC a teléfono).",
+          viewEmpty: "Todavía no hay archivos. En el PC, añádelos en Enviar → PC a teléfono.",
+          toUpload: "Mejor enviar archivos a este PC",
+          relayNone:
+            "Para enviar a otro teléfono, abre esta página en él y vincúlalo al mismo PC. El PC debe pedir PIN.",
+          relayHow: "Elige un teléfono y los archivos lo esperan en sus “Descargas del PC”.",
+          relayToPc:
+            "Los archivos van a este PC. Elige otro teléfono para enviárselos a través del PC.",
           fromDevice: "De {name}",
           unknownDevice: "Ese dispositivo ya no está emparejado.",
           nameTaken:
@@ -412,13 +499,27 @@
       const T = (key, vars = {}) =>
         TEXTS[LANG][key].replace(/\{(\w+)\}/g, (all, k) => (k in vars ? vars[k] : all));
       document.documentElement.lang = LANG;
-      document.title = "Zarpa · " + T("title");
+      const params = new URLSearchParams(location.search);
+      /** `?view=downloads` (the QR on the PC's Send screen): only download what the PC offers. */
+      const VIEW_DOWNLOADS = params.get("view") === "downloads";
+      document.title = "Zarpa · " + T(VIEW_DOWNLOADS ? "viewTitle" : "title");
       document
         .querySelectorAll("[data-i18n]")
         .forEach((el) => (el.textContent = T(el.dataset.i18n)));
       document
         .querySelectorAll("[data-i18n-label]")
         .forEach((el) => el.setAttribute("aria-label", T(el.dataset.i18nLabel)));
+      if (VIEW_DOWNLOADS) {
+        document.body.classList.add("view-downloads");
+        $("h1").textContent = T("viewTitle");
+        $("header + .hint").textContent = T("viewHint");
+        $("#pair .hint").textContent = T("viewPairHint");
+        const toUpload = $("#to-upload");
+        params.delete("view");
+        toUpload.href = location.pathname + (params.size ? "?" + params : "");
+        toUpload.textContent = T("toUpload");
+        toUpload.hidden = false;
+      }
 
       /** Shows the PIN form, or the file pickers once this browser is paired. */
       function showPane(paired, message = "") {
@@ -453,12 +554,24 @@
             }),
           );
           select.value = target;
-          $("#target").hidden = devices.length === 0;
+          select.disabled = devices.length === 0;
+          relayDevices = devices.length;
+          updateTargetHint();
         } catch {
           // Offline for now: the picker refreshes the next time it is opened.
         }
       }
-      $("#target-select").addEventListener("change", (e) => (target = e.target.value));
+      let relayDevices = 0;
+      /** Says what the picker does: nothing to pick yet, files to this PC, or to a phone. */
+      function updateTargetHint() {
+        $("#target-hint").textContent =
+          relayDevices === 0 ? T("relayNone") : target ? T("relayHow") : T("relayToPc");
+      }
+      updateTargetHint();
+      $("#target-select").addEventListener("change", (e) => {
+        target = e.target.value;
+        updateTargetHint();
+      });
       $("#target-select").addEventListener("focus", refreshDevices);
       $("#target-select").addEventListener("pointerdown", refreshDevices);
 
@@ -509,7 +622,9 @@
               return a;
             }),
           );
-          $("#downloads").hidden = items.length === 0;
+          $("#downloads").hidden = items.length === 0 && !VIEW_DOWNLOADS;
+          $("#downloads-empty").hidden = items.length > 0;
+          $("#downloads-empty").textContent = T("viewEmpty");
         } catch {
           // Offline for now: the next tick tries again.
         }
@@ -535,6 +650,26 @@
         }
       }
 
+      /** Draws the typed digits in the boxes; six digits submit the form. */
+      function drawPin() {
+        const input = $("#pin");
+        const digits = input.value.replace(/\D/g, "").slice(0, 6);
+        if (input.value !== digits) input.value = digits;
+        const focused = document.activeElement === input;
+        document.querySelectorAll(".pin-cell").forEach((cell, i) => {
+          cell.textContent = digits[i] || "";
+          cell.classList.toggle("active", focused && i === Math.min(digits.length, 5));
+        });
+        return digits;
+      }
+      $("#pin").addEventListener("input", () => {
+        $("#pin-boxes").classList.remove("invalid");
+        $("#pair-msg").textContent = "";
+        if (drawPin().length === 6) $("#pair-form").requestSubmit();
+      });
+      $("#pin").addEventListener("focus", drawPin);
+      $("#pin").addEventListener("blur", drawPin);
+
       $("#pair-form").addEventListener("submit", async (e) => {
         e.preventDefault();
         const pin = $("#pin").value.replace(/\D/g, "");
@@ -546,9 +681,11 @@
           });
           if (r.ok) {
             $("#pin").value = "";
+            drawPin();
             showPane(true);
             return;
           }
+          $("#pin-boxes").classList.add("invalid");
           const body = await r.json().catch(() => ({}));
           $("#pair-msg").textContent =
             r.status === 429 ? T("tooMany", { s: body.retryAfter || 30 }) : T("badPin");

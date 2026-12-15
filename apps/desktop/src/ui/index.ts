@@ -1,6 +1,13 @@
 export { Button, type ButtonProps, type ButtonVariant } from "./Button";
 export { Card, type CardProps } from "./Card";
+export { Checkbox, type CheckboxProps } from "./Checkbox";
+export { DropZone, type DropZoneProps } from "./DropZone";
+export { Icon, fileIcon, type IconName, type IconProps } from "./Icon";
 export { Modal, type ModalProps } from "./Modal";
+export { NumberField, type NumberFieldProps } from "./NumberField";
+export { PinInput, type PinInputProps } from "./PinInput";
 export { ProgressBar, type ProgressBarProps, type ProgressStatus } from "./ProgressBar";
 export { Screen } from "./Screen";
+export { ScreenHeader, type ScreenHeaderProps } from "./ScreenHeader";
+export { Select, type SelectOption, type SelectProps } from "./Select";
 export { ToastProvider, useToast, type ToastInput, type ToastTone } from "./Toast";
