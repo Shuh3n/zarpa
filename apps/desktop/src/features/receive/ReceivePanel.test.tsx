@@ -57,6 +57,21 @@ describe("ReceivePanel", () => {
     expect(screen.queryByRole("button", { name: /other addresses/i })).not.toBeInTheDocument();
   });
 
+  it("labels Android USB and iPhone Wi-Fi hotspot addresses", async () => {
+    setup({
+      info: {
+        ...info,
+        addresses: [
+          { ip: "192.168.42.129", url: "http://192.168.42.129:8000", kind: "androidUsb" },
+          { ip: "172.20.10.3", url: "http://172.20.10.3:8000", kind: "iphoneWifi" },
+        ],
+      },
+    });
+    expect(screen.getByText("Android · USB cable")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Other addresses (1)" }));
+    expect(screen.getByText("iPhone hotspot · Wi-Fi")).toBeInTheDocument();
+  });
+
   it("goes back to the home screen", async () => {
     const props = setup();
     await userEvent.click(screen.getByRole("button", { name: "Back" }));

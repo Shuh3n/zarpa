@@ -14,6 +14,8 @@ import "./ReceivePanel.css";
 
 const KIND_LABEL: Record<AddressKind, MessageKey> = {
   iphoneUsb: "kindIphoneUsb",
+  androidUsb: "kindAndroidUsb",
+  iphoneWifi: "kindIphoneWifi",
   network: "kindNetwork",
 };
 

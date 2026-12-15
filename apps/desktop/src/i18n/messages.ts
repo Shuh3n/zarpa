@@ -44,6 +44,8 @@ export const en = {
   receiveNotReceiving: "Not receiving",
   receiveOpenOn: "On the phone or other PC, open:",
   kindIphoneUsb: "iPhone · USB cable",
+  kindAndroidUsb: "Android · USB cable",
+  kindIphoneWifi: "iPhone hotspot · Wi-Fi",
   kindNetwork: "Wi-Fi / network",
   noNetwork: "No network found. Connect to Wi-Fi, a cable, or turn on the iPhone hotspot.",
   iphoneHint:
@@ -239,6 +241,8 @@ export const es: Messages = {
   receiveNotReceiving: "No está recibiendo",
   receiveOpenOn: "En el teléfono u otro PC, abre:",
   kindIphoneUsb: "iPhone · cable USB",
+  kindAndroidUsb: "Android · cable USB",
+  kindIphoneWifi: "Punto de acceso iPhone · Wi-Fi",
   kindNetwork: "Wi-Fi / red",
   noNetwork:
     "No hay red. Conéctate a una Wi-Fi o un cable, o activa el punto de acceso del iPhone.",
