@@ -19,6 +19,7 @@ fn device() -> Device {
         token: TOKEN.into(),
         name: "iPhone".into(),
         paired_at: 1,
+        trusted: false,
     }
 }
 
@@ -365,4 +366,43 @@ async fn connecting_needs_a_paired_device() {
     let (_dir, app, _access) = app(Duration::from_secs(10));
     let req = Request::get("/api/access").body(Body::empty()).unwrap();
     assert_eq!(call(&app, req).await.0, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn an_always_allowed_device_connects_and_uploads_without_asking() {
+    let (dir, app, access) = app(Duration::from_secs(10));
+    assert!(access.set_trusted("dev1", true));
+    assert_eq!(call(&app, access_request()).await.0, StatusCode::OK);
+    assert_eq!(call(&app, status()).await.0, StatusCode::OK);
+    assert_eq!(call(&app, chunk()).await.0, StatusCode::OK);
+    assert!(access.approvals().pending().is_empty());
+    assert_eq!(std::fs::read(dir.path().join("a.txt")).unwrap(), b"abc");
+}
+
+#[tokio::test]
+async fn a_device_no_longer_always_allowed_is_asked_again() {
+    let (_dir, app, access) = app(Duration::from_millis(200));
+    access.set_trusted("dev1", true);
+    access.set_trusted("dev1", false);
+    assert_eq!(call(&app, chunk()).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(call(&app, access_request()).await.0, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn a_request_names_the_paired_device_asking() {
+    let (_dir, app, access) = app(Duration::from_secs(10));
+    let mut events = access.approvals().subscribe();
+    let waiting = tokio::spawn({
+        let app = app.clone();
+        async move { call(&app, access_request()).await }
+    });
+    let id = next_connect(&mut events).await;
+    let pending = access.approvals().pending();
+    assert_eq!(pending[0].device_id.as_deref(), Some("dev1"));
+    assert_eq!(
+        serde_json::to_value(&pending[0]).unwrap()["deviceId"],
+        "dev1"
+    );
+    access.approvals().answer(&id, true);
+    waiting.await.unwrap();
 }

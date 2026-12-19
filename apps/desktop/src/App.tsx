@@ -63,7 +63,7 @@ function Screens() {
   const { info, refresh } = useServerInfo();
   const { entries, clear } = useHistory();
   const { settings, save } = useSettings();
-  const { access, pinIssuedAt, renewPin, revoke, setReceiving } = useAccess();
+  const { access, pinIssuedAt, renewPin, revoke, setTrusted, rename, setReceiving } = useAccess();
   const receiving = access?.receiving ?? false;
   const pin = access?.requirePin ? access.pin : null;
   // The PIN rotates while it can be on screen: receiving, or the Send screen (its QR for phones).
@@ -231,6 +231,8 @@ function Screens() {
             onSave={saveSettings}
             devices={access?.devices ?? []}
             onRevoke={revoke}
+            onSetTrusted={setTrusted}
+            onRename={rename}
             updates={{
               currentVersion: updater.version,
               state: updater.state,

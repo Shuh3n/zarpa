@@ -221,6 +221,7 @@ async fn remembered_devices_stay_paired() {
         token: "a".repeat(64),
         name: "Pixel".into(),
         paired_at: 1,
+        trusted: false,
     };
     let (_dir, app) = app(Access::with_devices(vec![device]));
     let bearer = format!("Bearer {}", "a".repeat(64));
@@ -272,4 +273,41 @@ fn pins_are_six_digits() {
         assert_eq!(pin.len(), 6, "{pin}");
         assert!(pin.chars().all(|c| c.is_ascii_digit()), "{pin}");
     }
+}
+
+#[test]
+fn devices_saved_before_always_allow_existed_load_as_not_trusted() {
+    let saved = json!([{ "id": "d1", "token": "t", "name": "iPhone", "pairedAt": 5 }]);
+    let devices: Vec<Device> = serde_json::from_value(saved).unwrap();
+    assert!(!devices[0].trusted);
+    let access = Access::with_devices(devices);
+    assert!(access.set_trusted("d1", true));
+    assert!(access.devices()[0].trusted);
+    assert_eq!(
+        serde_json::to_value(&access.devices()[0]).unwrap()["trusted"],
+        true
+    );
+    assert!(!access.set_trusted("nope", true));
+}
+
+#[test]
+fn a_device_can_be_renamed_but_not_to_a_blank_name() {
+    let device = Device {
+        id: "d1".into(),
+        token: "t".into(),
+        name: "iPhone".into(),
+        paired_at: 5,
+        trusted: false,
+    };
+    let access = Access::with_devices(vec![device]);
+    let mut changes = access.changes();
+    changes.mark_unchanged();
+    assert!(access.rename("d1", "  iPhone de Ana  "));
+    assert_eq!(access.devices()[0].name, "iPhone de Ana");
+    assert!(changes.has_changed().unwrap(), "saved after a rename");
+    assert!(!access.rename("d1", "   "));
+    assert_eq!(access.devices()[0].name, "iPhone de Ana");
+    assert!(!access.rename("nope", "x"));
+    assert!(access.rename("d1", &"x".repeat(100)));
+    assert_eq!(access.devices()[0].name.chars().count(), 40);
 }

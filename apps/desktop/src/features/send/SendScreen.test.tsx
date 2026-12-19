@@ -414,8 +414,8 @@ describe("SendScreen", () => {
 
   describe("phone to phone", () => {
     const devices = [
-      { id: "d1", name: "Ana's phone", pairedAt: 1 },
-      { id: "d2", name: "Luis's phone", pairedAt: 2 },
+      { id: "d1", name: "Ana's phone", pairedAt: 1, trusted: false },
+      { id: "d2", name: "Luis's phone", pairedAt: 2, trusted: false },
     ];
 
     it("explains the bridge and lists the paired devices", async () => {

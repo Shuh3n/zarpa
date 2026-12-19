@@ -16,6 +16,8 @@ export interface PairedDevice {
   id: string;
   name: string;
   pairedAt: number;
+  /** Sends without "ask before receiving" asking each time. */
+  trusted: boolean;
 }
 
 interface AccessInfo {
@@ -63,12 +65,20 @@ export function useAccess() {
     await invoke("revoke_device", { id });
   }, []);
 
+  const setTrusted = useCallback(async (id: string, trusted: boolean) => {
+    await invoke("set_device_trusted", { id, trusted });
+  }, []);
+
+  const rename = useCallback(async (id: string, name: string) => {
+    await invoke("rename_device", { id, name });
+  }, []);
+
   /** Turns receiving on or off. The access-changed event refreshes `access`. */
   const setReceiving = useCallback(async (on: boolean) => {
     await invoke("set_receiving", { on });
   }, []);
 
-  return { access, pinIssuedAt, renewPin, revoke, setReceiving };
+  return { access, pinIssuedAt, renewPin, revoke, setTrusted, rename, setReceiving };
 }
 
 export function useSettings() {

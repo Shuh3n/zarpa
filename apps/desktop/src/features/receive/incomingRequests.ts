@@ -8,6 +8,8 @@ export interface IncomingRequest {
   from: string;
   file: string;
   size: number;
+  /** The paired device asking, so it can be always allowed; missing without a PIN. */
+  deviceId?: string;
 }
 
 /** Questions waiting for the user, oldest first. Kept in step with the server. */
@@ -28,9 +30,10 @@ export function useIncomingRequests() {
     };
   }, []);
 
-  const answer = useCallback((id: string, accept: boolean) => {
+  /** `always` (with `accept`) lets the device send from now on without asking. */
+  const answer = useCallback((id: string, accept: boolean, always = false) => {
     setRequests((list) => list.filter((r) => r.id !== id));
-    void invoke("answer_request", { id, accept }).catch((err: unknown) =>
+    void invoke("answer_request", { id, accept, always }).catch((err: unknown) =>
       console.warn("answer_request failed", err),
     );
   }, []);

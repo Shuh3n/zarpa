@@ -36,6 +36,9 @@ pub struct Device {
     pub name: String,
     /// Unix time in milliseconds.
     pub paired_at: u64,
+    /// Sends without "ask before receiving" asking the PC each time.
+    #[serde(default)]
+    pub trusted: bool,
 }
 
 struct AccessState {
@@ -171,6 +174,33 @@ impl Access {
         devices
     }
 
+    /// Lets the device with `id` send without being asked about, or asks again.
+    /// `false` if there is no such device.
+    pub fn set_trusted(&self, id: &str, trusted: bool) -> bool {
+        self.update(id, |d| d.trusted = trusted)
+    }
+
+    /// Renames the device with `id` as the PC shows it. A blank name is refused.
+    pub fn rename(&self, id: &str, name: &str) -> bool {
+        if name.trim().is_empty() {
+            return false;
+        }
+        let name = clean_name(name);
+        self.update(id, |d| d.name = name.clone())
+    }
+
+    fn update(&self, id: &str, change: impl Fn(&mut Device)) -> bool {
+        let found = {
+            let mut state = self.state();
+            let device = state.devices.values_mut().find(|d| d.id == id);
+            device.map(change).is_some()
+        };
+        if found {
+            self.notify();
+        }
+        found
+    }
+
     /// Forgets the device with `id`; its token stops working at once.
     pub fn revoke(&self, id: &str) -> bool {
         let removed = {
@@ -216,6 +246,7 @@ impl Access {
                 token: random_hex(32),
                 name: clean_name(name),
                 paired_at: now_ms(),
+                trusted: false,
             };
             state.devices.insert(device.token.clone(), device.clone());
             device
@@ -340,9 +371,11 @@ pub(crate) async fn require_approval(
     request: Request,
     next: Next,
 ) -> Response {
-    let (key, from) = asker(&access, &request);
+    let (key, from, trusted) = asker(&access, &request);
     let approvals = access.approvals();
-    if request.uri().path() == "/api/status" {
+    if trusted {
+        // Always allowed: nothing to ask.
+    } else if request.uri().path() == "/api/status" {
         let file = Query::<FileQuery>::try_from_uri(request.uri()).map(|q| q.0);
         let (name, size) = file.map_or((String::new(), 0), |f| (f.name, f.size));
         if !approvals.ask(&key, &from, &name, size).await {
@@ -354,28 +387,36 @@ pub(crate) async fn require_approval(
     next.run(request).await
 }
 
-/// Who is asking, for "ask before receiving": its approval key and the name the PC shows.
-/// A paired device by its id; without a PIN, by its address.
-fn asker(access: &Access, request: &Request) -> (String, String) {
+/// Who is asking, for "ask before receiving": its approval key, the name the PC shows, and
+/// whether the PC always allows it. A paired device by its id; without a PIN, by its
+/// address (never always allowed).
+fn asker(access: &Access, request: &Request) -> (String, String, bool) {
     match token(request.headers()).and_then(|t| access.device(t)) {
-        Some(device) => (format!("device:{}", device.id), device.name),
+        Some(device) => (
+            format!("{DEVICE_KEY}{}", device.id),
+            device.name,
+            device.trusted,
+        ),
         None => {
             let ip = request
                 .extensions()
                 .get::<ConnectInfo<SocketAddr>>()
                 .map_or_else(|| "unknown".to_string(), |c| c.0.ip().to_string());
-            (format!("ip:{ip}"), ip)
+            (format!("ip:{ip}"), ip, false)
         }
     }
 }
+
+/// Approval keys of paired devices start with this, then the device id.
+pub(crate) const DEVICE_KEY: &str = "device:";
 
 /// `GET /api/access`: waits until the PC lets this device send, before it picks any file.
 /// `200` when it may (at once if "ask before receiving" is off or it was already accepted),
 /// `403 declined` when the PC said no or did not answer in time. Calling it again while
 /// accepted keeps the acceptance fresh.
 pub(crate) async fn request_access(State(access): State<Access>, request: Request) -> Response {
-    let (key, from) = asker(&access, &request);
-    if access.approvals().ask(&key, &from, "", 0).await {
+    let (key, from, trusted) = asker(&access, &request);
+    if trusted || access.approvals().ask(&key, &from, "", 0).await {
         Json(serde_json::json!({ "accepted": true })).into_response()
     } else {
         json_error(StatusCode::FORBIDDEN, "declined")
