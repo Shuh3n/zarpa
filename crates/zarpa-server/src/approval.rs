@@ -35,6 +35,9 @@ pub struct IncomingRequest {
     pub from: String,
     pub file: String,
     pub size: u64,
+    /// The paired device asking, so the PC can always allow it; none without a PIN.
+    #[serde(rename = "deviceId", skip_serializing_if = "Option::is_none")]
+    pub device_id: Option<String>,
 }
 
 struct Pending {
@@ -190,6 +193,9 @@ impl Approvals {
                     from: from.to_string(),
                     file: file.to_string(),
                     size,
+                    device_id: key
+                        .strip_prefix(crate::auth::DEVICE_KEY)
+                        .map(str::to_string),
                 };
                 let (sender, receiver) = watch::channel(None);
                 state.pending.insert(

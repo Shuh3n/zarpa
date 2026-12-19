@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { SettingsScreen, type SettingsScreenProps } from "./SettingsScreen";
@@ -9,7 +9,7 @@ const settings = {
   requirePin: true,
   askBeforeReceiving: false,
 };
-const devices = [{ id: "d1", name: "iPhone de Ana", pairedAt: 1_700_000_000_000 }];
+const devices = [{ id: "d1", name: "iPhone de Ana", pairedAt: 1_700_000_000_000, trusted: false }];
 
 function setup(overrides: Partial<SettingsScreenProps> = {}) {
   const props: SettingsScreenProps = {
@@ -18,6 +18,8 @@ function setup(overrides: Partial<SettingsScreenProps> = {}) {
     onSave: vi.fn().mockResolvedValue(undefined),
     devices,
     onRevoke: vi.fn().mockResolvedValue(undefined),
+    onSetTrusted: vi.fn().mockResolvedValue(undefined),
+    onRename: vi.fn().mockResolvedValue(undefined),
     ...overrides,
   };
   render(<SettingsScreen {...props} />);
@@ -85,6 +87,8 @@ describe("SettingsScreen language", () => {
           onSave={vi.fn()}
           devices={[]}
           onRevoke={vi.fn()}
+          onSetTrusted={vi.fn()}
+          onRename={vi.fn()}
         />
       </I18nProvider>,
     );
@@ -118,6 +122,27 @@ describe("SettingsScreen security", () => {
     expect(props.onRevoke).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "Remove" }));
     expect(props.onRevoke).toHaveBeenCalledWith("d1");
+  });
+
+  it("always allows a device, or asks about it again", async () => {
+    const props = setup({ devices: [{ ...devices[0], trusted: true }] });
+    const box = screen.getByRole("checkbox", { name: "Always allow without asking" });
+    expect(box).toBeChecked();
+    await userEvent.click(box);
+    expect(props.onSetTrusted).toHaveBeenCalledWith("d1", false);
+  });
+
+  it("renames a device, but not to a blank name", async () => {
+    const props = setup();
+    await userEvent.click(screen.getByRole("button", { name: "Rename iPhone de Ana" }));
+    const dialog = screen.getByRole("dialog", { name: "Rename iPhone de Ana" });
+    const field = within(dialog).getByLabelText("Name");
+    expect(field).toHaveValue("iPhone de Ana");
+    await userEvent.clear(field);
+    expect(within(dialog).getByRole("button", { name: "Save" })).toBeDisabled();
+    await userEvent.type(field, "  Phone in the kitchen ");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    expect(props.onRename).toHaveBeenCalledWith("d1", "Phone in the kitchen");
   });
 
   it("says when no device is paired", () => {

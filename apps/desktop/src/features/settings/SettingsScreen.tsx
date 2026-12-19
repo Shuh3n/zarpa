@@ -17,6 +17,8 @@ export interface SettingsScreenProps {
   onSave: (next: Settings) => Promise<void>;
   devices: PairedDevice[];
   onRevoke: (id: string) => Promise<void>;
+  onSetTrusted: (id: string, trusted: boolean) => Promise<void>;
+  onRename: (id: string, name: string) => Promise<void>;
   /** Props for the Updates card. The card is hidden when absent. */
   updates?: UpdateCardProps;
 }
@@ -30,12 +32,16 @@ export function SettingsScreen({
   onSave,
   devices,
   onRevoke,
+  onSetTrusted,
+  onRename,
   updates,
 }: SettingsScreenProps) {
   const { t, lang, pref, setPref } = useI18n();
   const [requirePin, setRequirePin] = useState(settings.requirePin);
   const [ask, setAsk] = useState(settings.askBeforeReceiving);
   const [removing, setRemoving] = useState<PairedDevice | null>(null);
+  const [renaming, setRenaming] = useState<PairedDevice | null>(null);
+  const [newName, setNewName] = useState("");
   const [dest, setDest] = useState(settings.dest);
   const [portText, setPortText] = useState(String(settings.port));
   const [saving, setSaving] = useState(false);
@@ -127,7 +133,23 @@ export function SettingsScreen({
                     <span className="setting__note">
                       {t("devicePairedOn", { date: formatDateTime(device.pairedAt, lang) })}
                     </span>
+                    <Checkbox
+                      label={t("alwaysAllowDevice")}
+                      checked={device.trusted}
+                      onChange={(on) => void onSetTrusted(device.id, on)}
+                    />
                   </div>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    aria-label={t("renameDeviceAria", { name: device.name })}
+                    onClick={() => {
+                      setNewName(device.name);
+                      setRenaming(device);
+                    }}
+                  >
+                    {t("rename")}
+                  </Button>
                   <Button
                     variant="ghost"
                     size="sm"
@@ -182,6 +204,37 @@ export function SettingsScreen({
         </Button>
       </div>
 
+      <Modal
+        open={renaming !== null}
+        onClose={() => setRenaming(null)}
+        title={renaming ? t("renameDeviceTitle", { name: renaming.name }) : ""}
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setRenaming(null)}>
+              {t("cancel")}
+            </Button>
+            <Button
+              disabled={newName.trim() === ""}
+              onClick={() => {
+                if (renaming) void onRename(renaming.id, newName.trim());
+                setRenaming(null);
+              }}
+            >
+              {t("settingsSave")}
+            </Button>
+          </>
+        }
+      >
+        <label className="rename">
+          <span className="rename__label">{t("deviceName")}</span>
+          <input
+            className="setting__input rename__input"
+            value={newName}
+            maxLength={40}
+            onChange={(e) => setNewName(e.target.value)}
+          />
+        </label>
+      </Modal>
       <Modal
         open={removing !== null}
         onClose={() => setRemoving(null)}

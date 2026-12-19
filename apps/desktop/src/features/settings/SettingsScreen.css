@@ -89,3 +89,18 @@
 .devices__name {
   font-weight: 600;
 }
+
+.rename {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.rename__label {
+  color: var(--c-muted);
+  font-size: 13px;
+}
+
+.rename__input {
+  width: 100%;
+}

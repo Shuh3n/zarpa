@@ -23,6 +23,7 @@ fn device() -> Device {
         token: TOKEN.into(),
         name: "Pixel".into(),
         paired_at: 1,
+        trusted: false,
     }
 }
 
@@ -260,6 +261,7 @@ fn app_with_two_devices() -> (TempDir, Router, Events) {
         token: OTHER.into(),
         name: "iPad".into(),
         paired_at: 2,
+        trusted: false,
     };
     let access = Access::with_devices(vec![device(), other]);
     let events = Events::new();

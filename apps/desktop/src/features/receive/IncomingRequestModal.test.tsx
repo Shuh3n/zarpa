@@ -24,16 +24,38 @@ describe("IncomingRequestModal", () => {
     const onAnswer = vi.fn();
     render(<IncomingRequestModal request={request} onAnswer={onAnswer} />);
     await userEvent.click(screen.getByRole("button", { name: "Accept" }));
-    expect(onAnswer).toHaveBeenCalledWith("1", true);
+    expect(onAnswer).toHaveBeenCalledWith("1", true, false);
+  });
+
+  it("accepts and always allows a paired device when ticked", async () => {
+    const onAnswer = vi.fn();
+    render(<IncomingRequestModal request={{ ...request, deviceId: "d1" }} onAnswer={onAnswer} />);
+    await userEvent.click(
+      screen.getByRole("checkbox", { name: "Always allow iPhone without asking" }),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Accept" }));
+    expect(onAnswer).toHaveBeenCalledWith("1", true, true);
+  });
+
+  it("does not always allow a declined device, nor offer it without a PIN", async () => {
+    const onAnswer = vi.fn();
+    const { rerender } = render(
+      <IncomingRequestModal request={{ ...request, deviceId: "d1" }} onAnswer={onAnswer} />,
+    );
+    await userEvent.click(screen.getByRole("checkbox"));
+    await userEvent.click(screen.getByRole("button", { name: "Decline" }));
+    expect(onAnswer).toHaveBeenCalledWith("1", false, false);
+    rerender(<IncomingRequestModal request={request} onAnswer={onAnswer} />);
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
   });
 
   it("declines, also when closed", async () => {
     const onAnswer = vi.fn();
     render(<IncomingRequestModal request={request} onAnswer={onAnswer} />);
     await userEvent.click(screen.getByRole("button", { name: "Decline" }));
-    expect(onAnswer).toHaveBeenCalledWith("1", false);
+    expect(onAnswer).toHaveBeenCalledWith("1", false, false);
     await userEvent.click(screen.getByRole("button", { name: "Close" }));
-    expect(onAnswer).toHaveBeenLastCalledWith("1", false);
+    expect(onAnswer).toHaveBeenLastCalledWith("1", false, false);
   });
 
   it("shows nothing without a request", () => {

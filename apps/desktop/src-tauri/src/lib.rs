@@ -185,9 +185,34 @@ fn pending_requests(state: State<'_, AppState>) -> Vec<IncomingRequest> {
     state.access.approvals().pending()
 }
 
+/// Answers a device's request. `always` (with `accept`) also lets that device send from now
+/// on without being asked about.
 #[tauri::command]
-fn answer_request(state: State<'_, AppState>, id: String, accept: bool) -> bool {
-    state.access.approvals().answer(&id, accept)
+fn answer_request(
+    state: State<'_, AppState>,
+    id: String,
+    accept: bool,
+    always: Option<bool>,
+) -> bool {
+    let approvals = state.access.approvals();
+    if accept && always == Some(true) {
+        let device = approvals.pending().into_iter().find(|r| r.id == id);
+        if let Some(device_id) = device.and_then(|r| r.device_id) {
+            state.access.set_trusted(&device_id, true);
+        }
+    }
+    approvals.answer(&id, accept)
+}
+
+/// Whether a paired device sends without being asked about.
+#[tauri::command]
+fn set_device_trusted(state: State<'_, AppState>, id: String, trusted: bool) -> bool {
+    state.access.set_trusted(&id, trusted)
+}
+
+#[tauri::command]
+fn rename_device(state: State<'_, AppState>, id: String, name: String) -> bool {
+    state.access.rename(&id, &name)
 }
 
 /// Sends approval questions to the window and brings it forward so the user sees them.
@@ -229,6 +254,8 @@ struct DeviceInfo {
     id: String,
     name: String,
     paired_at: u64,
+    /// Sends without being asked about.
+    trusted: bool,
 }
 
 #[derive(Serialize)]
@@ -254,6 +281,7 @@ fn access_info(state: State<'_, AppState>) -> AccessInfo {
                 id: d.id,
                 name: d.name,
                 paired_at: d.paired_at,
+                trusted: d.trusted,
             })
             .collect(),
     }
@@ -682,6 +710,8 @@ pub fn run() {
             disconnect_device,
             cancel_transfer,
             online_devices,
+            set_device_trusted,
+            rename_device,
             pending_requests,
             answer_request,
             outbox_list,

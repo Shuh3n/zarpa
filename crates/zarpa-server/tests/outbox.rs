@@ -29,6 +29,7 @@ fn fixture() -> Fixture {
         token: TOKEN.into(),
         name: "iPhone".into(),
         paired_at: 1,
+        trusted: false,
     }]);
     let outbox = Outbox::new();
     let id = outbox.add(file).unwrap().id;

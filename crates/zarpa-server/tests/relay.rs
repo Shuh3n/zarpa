@@ -21,6 +21,7 @@ fn device(id: &str, token: &str, name: &str, at: u64) -> Device {
         token: token.into(),
         name: name.into(),
         paired_at: at,
+        trusted: false,
     }
 }
 
