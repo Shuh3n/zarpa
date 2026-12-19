@@ -25,3 +25,4 @@ Branch: `feat/sender-controls` (on top of `fix/ios-upload-hang`). Delivery: ask-
 - L2: Design accepted ("Sí, impleméntalo"): preview list, pause/resume/cancel, auto-pause on leaving, wake lock, interrupted list; background/Dynamic Island/notifications out of reach for a web page.
 - L3: Checks: cargo test --workspace and clippy -D warnings clean; vitest 172 passed; tsc, eslint, prettier clean. Browser run of the phone page: staged list with sizes and remove; pause keeps 8 MB on the PC, resume finishes; hidden page pauses and visible page resumes; cancel deletes the `.part` (status offset 8 MB -> 0); interrupted list shown after reload. Fixed during the run: a chunk read while pausing was still sent.
 - L4: Not verified on a real iPhone yet (wake lock, leaving the page, lock screen).
+- L5: User checked on iPhone: "Funciona bien".
