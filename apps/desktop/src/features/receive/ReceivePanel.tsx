@@ -15,6 +15,7 @@ import "./ReceivePanel.css";
 
 const STATE_LABEL: Record<ConnectionState, MessageKey> = {
   receiving: "stateReceiving",
+  paused: "statePaused",
   noSignal: "stateNoSignal",
   disconnected: "stateDisconnected",
   cancelled: "stateCancelled",
@@ -510,6 +511,7 @@ const NO_ONE: ReadonlySet<string> = new Set();
 
 const PROGRESS_STATUS = {
   receiving: "active",
+  paused: "warning",
   noSignal: "warning",
   disconnected: "warning",
   cancelled: "error",

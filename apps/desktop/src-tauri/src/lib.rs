@@ -10,7 +10,7 @@ mod server;
 mod settings;
 
 use std::path::PathBuf;
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
@@ -470,22 +470,79 @@ async fn send_to_peer(
     }
     let token = state.tokens().get(&target).ok_or(SendFailure::Unpaired)?;
     let sender = zarpa_client::Sender::new(&target.base_url(), &token);
-    let (job_id, cancel) = state.jobs.create();
-    let id = job_id.clone();
-    tauri::async_runtime::spawn(async move {
-        let unpaired = send::run(app.clone(), id.clone(), sender, files, cancel).await;
-        let state = app.state::<AppState>();
-        if unpaired && let Err(err) = state.tokens().remove(&target) {
-            eprintln!("Zarpa could not forget a token: {err}");
-        }
-        state.jobs.finish(&id);
-    });
+    let job = send::Job {
+        id: state.jobs.new_id(),
+        target,
+        sender: Arc::new(sender),
+        files: Arc::new(files),
+        next: 0,
+    };
+    let job_id = job.id.clone();
+    spawn_send(app, &state, job);
     Ok(job_id)
 }
 
+/// Runs `job` in the background until it ends or is paused.
+fn spawn_send(app: AppHandle, state: &AppState, job: send::Job) {
+    let control = state.jobs.start(&job.id);
+    tauri::async_runtime::spawn(async move {
+        let (id, target) = (job.id.clone(), job.target.clone());
+        let outcome = send::run(&app, job, &control).await;
+        let state = app.state::<AppState>();
+        match outcome {
+            send::Outcome::Ended { unpaired } => {
+                if unpaired && let Err(err) = state.tokens().remove(&target) {
+                    eprintln!("Zarpa could not forget a token: {err}");
+                }
+                state.jobs.stopped(&id, None);
+            }
+            send::Outcome::Paused(job) => state.jobs.stopped(&id, Some(job)),
+        }
+    });
+}
+
+/// Size and file count of picked files and folders, shown before sending them.
 #[tauri::command]
-fn cancel_send(state: State<'_, AppState>, job_id: String) -> bool {
-    state.jobs.cancel(&job_id)
+fn measure_paths(paths: Vec<String>) -> Result<Vec<send::Measured>, SendFailure> {
+    send::measure(&paths).map_err(|e| SendFailure::Network {
+        detail: e.to_string(),
+    })
+}
+
+/// Pauses a running send; what arrived stays on the receiver. `false` if it is not running.
+#[tauri::command]
+fn pause_send(state: State<'_, AppState>, job_id: String) -> bool {
+    state.jobs.pause(&job_id)
+}
+
+/// Resumes a paused send from where the receiver is. `false` if it is not paused.
+#[tauri::command]
+fn resume_send(app: AppHandle, state: State<'_, AppState>, job_id: String) -> bool {
+    match state.jobs.take_paused(&job_id) {
+        Some(job) => {
+            spawn_send(app, &state, job);
+            true
+        }
+        None => false,
+    }
+}
+
+/// Cancels a send, running or paused; what arrived of the unfinished file is deleted on the
+/// receiver. `false` if the job is over or unknown.
+#[tauri::command]
+fn cancel_send(app: AppHandle, state: State<'_, AppState>, job_id: String) -> bool {
+    match state.jobs.cancel(&job_id) {
+        send::Cancelled::Running => true,
+        send::Cancelled::Paused(job) => {
+            tauri::async_runtime::spawn(async move {
+                job.withdraw_current().await;
+                let end = send::finish_event(&job.id, send::SendState::Cancelled, None);
+                let _ = app.emit(send::SEND_EVENT, end);
+            });
+            true
+        }
+        send::Cancelled::Unknown => false,
+    }
 }
 
 /// The Windows computer name, so other PCs show something familiar.
@@ -633,7 +690,10 @@ pub fn run() {
             peers_list,
             pair_peer,
             send_to_peer,
-            cancel_send
+            cancel_send,
+            pause_send,
+            resume_send,
+            measure_paths
         ])
         .run(tauri::generate_context!())
         .expect("error while running Zarpa");

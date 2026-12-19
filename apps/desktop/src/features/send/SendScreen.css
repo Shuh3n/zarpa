@@ -43,6 +43,26 @@
   list-style: none;
 }
 
+.send__staged {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.send__staged-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.send__staged-actions,
+.send__actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
 .send__item {
   display: flex;
   align-items: center;

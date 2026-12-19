@@ -49,6 +49,16 @@ describe("applySendEvent", () => {
     expect(jobs[0].failures).toEqual([{ file: "b.txt", error: { kind: "diskFull" } }]);
   });
 
+  it("pauses a job and runs it again when it sends again", () => {
+    let jobs = applySendEvent([], file({ sent: 4 }));
+    jobs = applySendEvent(jobs, { jobId: "j", state: "paused" });
+    expect(jobs[0]).toMatchObject({ state: "paused", sent: 4, fileState: "sending" });
+    jobs = applySendEvent(jobs, file({ sent: 4 }));
+    expect(jobs[0].state).toBe("running");
+    jobs = applySendEvent(jobs, { jobId: "j", state: "cancelled" });
+    expect(jobs[0].state).toBe("cancelled");
+  });
+
   it("ends the job on the closing event", () => {
     const jobs = applySendEvent(applySendEvent([], file({})), { jobId: "j", state: "finished" });
     expect(jobs[0].state).toBe("finished");

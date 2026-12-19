@@ -155,6 +155,22 @@ describe("connectionState", () => {
     expect(connectionState(t, online, 1000 + STALL_MS)).toBe("receiving");
   });
 
+  it("is paused when the sender paused it, even after its page closed", () => {
+    let list = applyAt([], { ...progress("a", 10), from: pixel }, 1000);
+    list = applyAt(list, { type: "paused", name: "a", size: 100, from: pixel }, 1500);
+    expect(list[0].received).toBe(10);
+    expect(list[0].status).toBe("active");
+    expect(connectionState(list[0], new Set(), 1500 + 10 * STALL_MS)).toBe("paused");
+  });
+
+  it("is receiving again once bytes arrive after a pause", () => {
+    let list = applyAt([], { ...progress("a", 10), from: pixel }, 1000);
+    list = applyAt(list, { type: "paused", name: "a", size: 100, from: pixel }, 1500);
+    list = applyAt(list, { ...progress("a", 20), from: pixel }, 2000);
+    expect(list[0].paused).toBeUndefined();
+    expect(connectionState(list[0], online, 2000)).toBe("receiving");
+  });
+
   it("is no signal when bytes stop arriving", () => {
     const t = at({ ...progress("a", 10), from: pixel }, 1000);
     expect(connectionState(t, online, 1001 + STALL_MS)).toBe("noSignal");
