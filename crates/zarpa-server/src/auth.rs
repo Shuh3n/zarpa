@@ -340,17 +340,7 @@ pub(crate) async fn require_approval(
     request: Request,
     next: Next,
 ) -> Response {
-    let device = token(request.headers()).and_then(|t| access.device(t));
-    let (key, from) = match device {
-        Some(device) => (format!("device:{}", device.id), device.name),
-        None => {
-            let ip = request
-                .extensions()
-                .get::<ConnectInfo<SocketAddr>>()
-                .map_or_else(|| "unknown".to_string(), |c| c.0.ip().to_string());
-            (format!("ip:{ip}"), ip)
-        }
-    };
+    let (key, from) = asker(&access, &request);
     let approvals = access.approvals();
     if request.uri().path() == "/api/status" {
         let file = Query::<FileQuery>::try_from_uri(request.uri()).map(|q| q.0);
@@ -362,6 +352,34 @@ pub(crate) async fn require_approval(
         return json_error(StatusCode::FORBIDDEN, "notAccepted");
     }
     next.run(request).await
+}
+
+/// Who is asking, for "ask before receiving": its approval key and the name the PC shows.
+/// A paired device by its id; without a PIN, by its address.
+fn asker(access: &Access, request: &Request) -> (String, String) {
+    match token(request.headers()).and_then(|t| access.device(t)) {
+        Some(device) => (format!("device:{}", device.id), device.name),
+        None => {
+            let ip = request
+                .extensions()
+                .get::<ConnectInfo<SocketAddr>>()
+                .map_or_else(|| "unknown".to_string(), |c| c.0.ip().to_string());
+            (format!("ip:{ip}"), ip)
+        }
+    }
+}
+
+/// `GET /api/access`: waits until the PC lets this device send, before it picks any file.
+/// `200` when it may (at once if "ask before receiving" is off or it was already accepted),
+/// `403 declined` when the PC said no or did not answer in time. Calling it again while
+/// accepted keeps the acceptance fresh.
+pub(crate) async fn request_access(State(access): State<Access>, request: Request) -> Response {
+    let (key, from) = asker(&access, &request);
+    if access.approvals().ask(&key, &from, "", 0).await {
+        Json(serde_json::json!({ "accepted": true })).into_response()
+    } else {
+        json_error(StatusCode::FORBIDDEN, "declined")
+    }
 }
 
 #[derive(Deserialize)]

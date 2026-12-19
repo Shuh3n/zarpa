@@ -16,7 +16,8 @@ const IDLE: Duration = Duration::from_secs(5 * 60);
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum ApprovalEvent {
-    /// `from` wants to send files, starting with `file` of `size` bytes.
+    /// `from` wants to send files, starting with `file` of `size` bytes. An empty `file`
+    /// means it asks to connect, before picking any.
     Requested {
         id: String,
         from: String,

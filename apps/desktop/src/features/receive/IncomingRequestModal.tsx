@@ -8,7 +8,10 @@ export interface IncomingRequestModalProps {
   onAnswer: (id: string, accept: boolean) => void;
 }
 
-/** Presentational: asks whether a device may send files. Closing it declines. */
+/**
+ * Presentational: asks whether a device may send files. Closing it declines. A request
+ * with no file comes from a phone that opened the page and has not picked anything yet.
+ */
 export function IncomingRequestModal({ request, onAnswer }: IncomingRequestModalProps) {
   const { t } = useI18n();
   const answer = (accept: boolean) => {
@@ -18,11 +21,19 @@ export function IncomingRequestModal({ request, onAnswer }: IncomingRequestModal
     <Modal
       open={request !== null}
       onClose={() => answer(false)}
-      title={request ? t("incomingTitle", { from: request.from }) : ""}
+      title={
+        !request
+          ? ""
+          : request.file
+            ? t("incomingTitle", { from: request.from })
+            : t("connectTitle", { from: request.from })
+      }
       description={
-        request
-          ? t("incomingBody", { file: request.file, size: formatBytes(request.size) })
-          : undefined
+        !request
+          ? undefined
+          : request.file
+            ? t("incomingBody", { file: request.file, size: formatBytes(request.size) })
+            : t("connectBody")
       }
       footer={
         <>
