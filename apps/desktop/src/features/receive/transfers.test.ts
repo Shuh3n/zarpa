@@ -1,5 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { applyTransferEvent, withoutFinished, type Transfer } from "./transfers";
+import {
+  STALL_MS,
+  applyTransferEvent as applyAt,
+  connectionState,
+  markCancelled,
+  withoutFinished,
+  type Transfer,
+  type TransferEvent,
+} from "./transfers";
+
+/** Every event at time 0, so whole transfers can be compared. */
+const applyTransferEvent = (list: Transfer[], event: TransferEvent) => applyAt(list, event, 0);
 
 const progress = (name: string, received: number, size = 100) =>
   ({ type: "progress", name, size, received }) as const;
@@ -42,6 +53,7 @@ describe("applyTransferEvent", () => {
         received: 100,
         status: "done",
         path: "C:\\Zarpa\\a (1).jpg",
+        updatedAt: 0,
       },
     ]);
   });
@@ -69,7 +81,7 @@ describe("applyTransferEvent", () => {
     });
     list = applyTransferEvent(list, progress("a.jpg", 30));
     expect(list).toEqual([
-      { key: "a.jpg:100", name: "a.jpg", size: 100, received: 30, status: "active" },
+      { key: "a.jpg:100", name: "a.jpg", size: 100, received: 30, status: "active", updatedAt: 0 },
     ]);
   });
 
@@ -83,5 +95,85 @@ describe("applyTransferEvent", () => {
     });
     list = applyTransferEvent(list, progress("b.jpg", 10));
     expect(withoutFinished(list).map((t) => t.name)).toEqual(["b.jpg"]);
+  });
+});
+
+const pixel = { id: "dev1", name: "Pixel" };
+
+describe("senders and cancellation", () => {
+  it("remembers who sends a file", () => {
+    const list = applyTransferEvent([], { ...progress("a.jpg", 10), from: pixel });
+    expect(list[0].from).toEqual(pixel);
+  });
+
+  it("marks a transfer cancelled when the server says so", () => {
+    let list = applyTransferEvent([], { ...progress("a.jpg", 10), from: pixel });
+    list = applyTransferEvent(list, { type: "cancelled", name: "a.jpg", size: 100 });
+    expect(list.map((t) => [t.status, t.received, t.from])).toEqual([["cancelled", 10, pixel]]);
+  });
+
+  it("starts over when a cancelled file is sent again", () => {
+    let list = applyTransferEvent([], progress("a.jpg", 10));
+    list = applyTransferEvent(list, { type: "cancelled", name: "a.jpg", size: 100 });
+    list = applyTransferEvent(list, progress("a.jpg", 5));
+    expect(list.map((t) => [t.status, t.received])).toEqual([["active", 5]]);
+  });
+
+  it("cancels only the unfinished transfers that match", () => {
+    let list = applyTransferEvent([], { ...progress("a.jpg", 10), from: pixel });
+    list = applyTransferEvent(list, progress("b.jpg", 10));
+    list = applyTransferEvent(list, { ...progress("c.jpg", 100), from: pixel });
+    list = applyTransferEvent(list, {
+      type: "completed",
+      name: "c.jpg",
+      size: 100,
+      path: "C:\\c.jpg",
+      from: pixel,
+    });
+    list = markCancelled(list, (t) => t.from?.id === "dev1");
+    expect(list.map((t) => [t.name, t.status])).toEqual([
+      ["c.jpg", "done"],
+      ["b.jpg", "active"],
+      ["a.jpg", "cancelled"],
+    ]);
+  });
+
+  it("clears cancelled transfers with the finished ones", () => {
+    let list = applyTransferEvent([], progress("a.jpg", 10));
+    list = applyTransferEvent(list, { type: "cancelled", name: "a.jpg", size: 100 });
+    list = applyTransferEvent(list, progress("b.jpg", 10));
+    expect(withoutFinished(list).map((t) => t.name)).toEqual(["b.jpg"]);
+  });
+});
+
+describe("connectionState", () => {
+  const online = new Set(["dev1"]);
+  const at = (event: TransferEvent, time: number) => applyAt([], event, time)[0];
+
+  it("is receiving while bytes keep arriving", () => {
+    const t = at({ ...progress("a", 10), from: pixel }, 1000);
+    expect(connectionState(t, online, 1000 + STALL_MS)).toBe("receiving");
+  });
+
+  it("is no signal when bytes stop arriving", () => {
+    const t = at({ ...progress("a", 10), from: pixel }, 1000);
+    expect(connectionState(t, online, 1001 + STALL_MS)).toBe("noSignal");
+  });
+
+  it("is disconnected when the sender closed the page", () => {
+    const t = at({ ...progress("a", 10), from: pixel }, 1000);
+    expect(connectionState(t, new Set(), 1000)).toBe("disconnected");
+  });
+
+  it("ignores presence when no PIN names the sender", () => {
+    const t = at(progress("a", 10), 1000);
+    expect(connectionState(t, new Set(), 1000)).toBe("receiving");
+  });
+
+  it("reports done and cancelled as they are", () => {
+    const done = at({ type: "completed", name: "a", size: 1, path: "C:\\a", from: pixel }, 0);
+    const cancelled = at({ type: "cancelled", name: "a", size: 1, from: pixel }, 0);
+    expect(connectionState(done, new Set(), 0)).toBe("done");
+    expect(connectionState(cancelled, new Set(), 0)).toBe("cancelled");
   });
 });

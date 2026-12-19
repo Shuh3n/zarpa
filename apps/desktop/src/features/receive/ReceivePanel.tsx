@@ -9,8 +9,17 @@ import { Icon, fileIcon, type IconName } from "../../ui/Icon";
 import { transition } from "../../ui/motion";
 import type { Address, AddressKind, ServerInfo } from "./serverInfo";
 import { PIN_PERIOD_MS } from "./pinRotation";
-import type { Transfer } from "./transfers";
+import type { IncomingRequest } from "./incomingRequests";
+import { connectionState, type ConnectionState, type Sender, type Transfer } from "./transfers";
 import "./ReceivePanel.css";
+
+const STATE_LABEL: Record<ConnectionState, MessageKey> = {
+  receiving: "stateReceiving",
+  noSignal: "stateNoSignal",
+  disconnected: "stateDisconnected",
+  cancelled: "stateCancelled",
+  done: "stateDone",
+};
 
 const KIND_LABEL: Record<AddressKind, MessageKey> = {
   iphoneUsb: "kindIphoneUsb",
@@ -22,6 +31,18 @@ const KIND_LABEL: Record<AddressKind, MessageKey> = {
 export interface ReceivePanelProps {
   info: ServerInfo | null;
   transfers: Transfer[];
+  /** Devices waiting for the user's OK before they send. */
+  requests?: IncomingRequest[];
+  /** Ids of the paired devices with the Zarpa page open. */
+  online?: ReadonlySet<string>;
+  /** Current time (ms since epoch), to tell a stalled transfer. */
+  now?: number;
+  /** Stops an incoming file. */
+  onCancel?: (transfer: Transfer) => void;
+  /** Unpairs the sending device and stops everything it sends. */
+  onDisconnect?: (device: Sender) => void;
+  /** Says no to a device waiting for the user's OK. */
+  onDecline?: (id: string) => void;
   onCopy: (url: string) => Promise<void>;
   onOpenFolder: () => void;
   onShowFile: (path: string) => void;
@@ -43,6 +64,12 @@ export interface ReceivePanelProps {
 export function ReceivePanel({
   info,
   transfers,
+  requests = [],
+  online = NO_ONE,
+  now = 0,
+  onCancel,
+  onDisconnect,
+  onDecline,
   onCopy,
   onOpenFolder,
   onShowFile,
@@ -63,8 +90,8 @@ export function ReceivePanel({
 
   // Incoming shows only once a transfer starts. Then progress matters most: it moves to the
   // top and the connection details fold away (one click to reopen them for another device).
-  const receiving = transfers.length > 0;
-  const anyFinished = transfers.some((t) => t.status === "done");
+  const receiving = transfers.length > 0 || requests.length > 0;
+  const anyFinished = transfers.some((t) => t.status !== "active");
 
   const connection = (
     <div className="receive__connect">
@@ -110,8 +137,18 @@ export function ReceivePanel({
       </div>
       <ul className="receive__list">
         <AnimatePresence initial={false}>
+          {requests.map((request) => (
+            <PendingRow key={`request:${request.id}`} request={request} onDecline={onDecline} />
+          ))}
           {transfers.map((transfer) => (
-            <TransferRow key={transfer.key} transfer={transfer} onShowFile={onShowFile} />
+            <TransferRow
+              key={transfer.key}
+              transfer={transfer}
+              state={connectionState(transfer, online, now)}
+              onShowFile={onShowFile}
+              onCancel={onCancel}
+              onDisconnect={onDisconnect}
+            />
           ))}
         </AnimatePresence>
       </ul>
@@ -469,20 +506,83 @@ export function QrCode({ url, qrSvg }: { url: string; qrSvg: ReceivePanelProps["
   );
 }
 
+const NO_ONE: ReadonlySet<string> = new Set();
+
+const PROGRESS_STATUS = {
+  receiving: "active",
+  noSignal: "warning",
+  disconnected: "warning",
+  cancelled: "error",
+  done: "success",
+} as const;
+
+/** Who sends a row, and how that connection is doing. */
+function RowStatus({ from, state }: { from?: string; state: MessageKey }) {
+  const { t } = useI18n();
+  return (
+    <div className="transfer__status">
+      {from && <span className="transfer__from">{t("incomingFrom", { name: from })}</span>}
+      <span className="transfer__state">{t(state)}</span>
+    </div>
+  );
+}
+
+function PendingRow({
+  request,
+  onDecline,
+}: {
+  request: IncomingRequest;
+  onDecline: ReceivePanelProps["onDecline"];
+}) {
+  const { t } = useI18n();
+  return (
+    <motion.li
+      layout
+      className="transfer transfer--pending"
+      data-state="pending"
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0 }}
+      transition={transition.base}
+    >
+      <div className="transfer__top">
+        <Icon name={fileIcon(request.file)} size={18} className="transfer__icon" />
+        <span className="transfer__name">{request.file}</span>
+        <span className="transfer__size">{formatBytes(request.size)}</span>
+        {onDecline && (
+          <Button variant="ghost" size="sm" onClick={() => onDecline(request.id)}>
+            {t("decline")}
+          </Button>
+        )}
+      </div>
+      <RowStatus from={request.from} state="statePending" />
+    </motion.li>
+  );
+}
+
 function TransferRow({
   transfer,
+  state,
   onShowFile,
+  onCancel,
+  onDisconnect,
 }: {
   transfer: Transfer;
+  state: ConnectionState;
   onShowFile: ReceivePanelProps["onShowFile"];
+  onCancel: ReceivePanelProps["onCancel"];
+  onDisconnect: ReceivePanelProps["onDisconnect"];
 }) {
   const { t } = useI18n();
   const done = transfer.status === "done";
+  const active = transfer.status === "active";
+  const from = transfer.from;
   const fraction = transfer.size === 0 ? 1 : transfer.received / transfer.size;
   return (
     <motion.li
       layout
       className="transfer"
+      data-state={state}
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0 }}
@@ -506,8 +606,29 @@ function TransferRow({
             {t("show")}
           </Button>
         )}
+        {active && onCancel && (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => onCancel(transfer)}
+            aria-label={t("cancelTransferLabel", { name: transfer.name })}
+          >
+            {t("cancel")}
+          </Button>
+        )}
+        {active && from && onDisconnect && (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => onDisconnect(from)}
+            aria-label={t("disconnectDeviceLabel", { name: from.name })}
+          >
+            {t("disconnectDevice")}
+          </Button>
+        )}
       </div>
-      <ProgressBar value={fraction} status={done ? "success" : "active"} label={transfer.name} />
+      <ProgressBar value={fraction} status={PROGRESS_STATUS[state]} label={transfer.name} />
+      <RowStatus from={from?.name} state={STATE_LABEL[state]} />
     </motion.li>
   );
 }
