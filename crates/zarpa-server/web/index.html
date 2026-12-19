@@ -857,45 +857,36 @@
         return Object.assign(new Error(T("cancelledByPc")), { fatal: true, cancelled: true });
       }
 
-      /** No upload progress for this long means the connection went quiet: start again. */
-      const STALL_MS = 20 * 1000;
+      /** A chunk not answered in this long is given up and resumed from what arrived. */
+      const CHUNK_TIMEOUT_MS = 60 * 1000;
 
-      /** PUTs one chunk; rejects if no bytes go out for STALL_MS. */
-      function putChunk(url, blob, onProgress) {
+      /**
+       * PUTs one chunk; rejects if it is not answered within CHUNK_TIMEOUT_MS.
+       *
+       * Safari on iPhone never finishes the request (the server answers, the page never hears
+       * it) when the body is a slice of a picked file larger than about 512 KB, or when an
+       * upload progress listener is set. So the chunk is read into memory first and no upload
+       * listener is used; progress moves one chunk at a time.
+       */
+      async function putChunk(url, blob) {
+        const body = await blob.arrayBuffer();
         return new Promise((resolve, reject) => {
           const xhr = new XMLHttpRequest();
-          let timer;
-          const quiet = () => {
-            clearTimeout(timer);
-            timer = setTimeout(() => {
-              xhr.abort();
-              reject(new Error("stalled"));
-            }, STALL_MS);
-          };
           xhr.open("PUT", url);
           xhr.responseType = "text";
-          xhr.upload.onprogress = (e) => {
-            quiet();
-            onProgress(e.loaded);
-          };
-          // Waiting for the answer after the last byte counts too.
-          xhr.upload.onload = quiet;
+          xhr.timeout = CHUNK_TIMEOUT_MS;
           xhr.onload = () => {
-            clearTimeout(timer);
-            let body = {};
+            let json = {};
             try {
-              body = JSON.parse(xhr.responseText);
+              json = JSON.parse(xhr.responseText);
             } catch {
               // Not JSON: the status says enough.
             }
-            resolve({ status: xhr.status, ok: xhr.status >= 200 && xhr.status < 300, body });
+            resolve({ status: xhr.status, ok: xhr.status >= 200 && xhr.status < 300, body: json });
           };
-          xhr.onerror = () => {
-            clearTimeout(timer);
-            reject(new Error("network error"));
-          };
-          quiet();
-          xhr.send(blob);
+          xhr.ontimeout = () => reject(new Error("stalled"));
+          xhr.onerror = () => reject(new Error("network error"));
+          xhr.send(body);
         });
       }
 
@@ -936,18 +927,7 @@
             }
             const end = Math.min(state.offset + CHUNK, f.size);
             const from = state.offset;
-            const r = await putChunk(
-              "/api/chunk?" + q + "&offset=" + from,
-              f.slice(from, end),
-              (sent) => {
-                row.classList.remove("retry");
-                setRow(
-                  row,
-                  f.size ? ((from + sent) / f.size) * 100 : 100,
-                  fmt(from + sent) + " / " + fmt(f.size),
-                );
-              },
-            );
+            const r = await putChunk("/api/chunk?" + q + "&offset=" + from, f.slice(from, end));
             if (r.status === 401) throw unpaired();
             if (r.status === 403) throw notAccepted();
             if (r.status === 410) throw cancelledByPc();
