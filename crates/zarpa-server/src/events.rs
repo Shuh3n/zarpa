@@ -10,7 +10,15 @@ use futures_util::stream;
 use serde::Serialize;
 use tokio::sync::broadcast;
 
-/// What a listener learns about an upload in progress.
+/// The paired device sending a file.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Sender {
+    pub id: String,
+    pub name: String,
+}
+
+/// What a listener learns about an upload in progress. `from` is the paired device sending
+/// it, or none when no PIN is required.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum TransferEvent {
@@ -19,6 +27,8 @@ pub enum TransferEvent {
         name: String,
         size: u64,
         received: u64,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        from: Option<Sender>,
     },
     /// The file is complete and saved at `path` (which may differ from `name` to avoid
     /// overwriting another file).
@@ -26,6 +36,15 @@ pub enum TransferEvent {
         name: String,
         size: u64,
         path: PathBuf,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        from: Option<Sender>,
+    },
+    /// The PC cancelled the upload and what had arrived was deleted.
+    Cancelled {
+        name: String,
+        size: u64,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        from: Option<Sender>,
     },
 }
 

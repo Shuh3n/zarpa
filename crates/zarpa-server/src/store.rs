@@ -112,6 +112,14 @@ impl FsStore {
         Ok(file)
     }
 
+    /// Deletes what arrived of an upload. Nothing there is fine.
+    pub async fn discard(&self, path: &SafeRelPath, size: u64) -> io::Result<()> {
+        match fs::remove_file(self.abs(&transfer::part_path(path, size))).await {
+            Err(err) if err.kind() != io::ErrorKind::NotFound => Err(err),
+            _ => Ok(()),
+        }
+    }
+
     /// Moves the finished `.part` to its final name, never overwriting another file.
     pub async fn finalize(&self, path: &SafeRelPath, size: u64) -> io::Result<SafeRelPath> {
         let _one_at_a_time = self.finalize.lock().await;

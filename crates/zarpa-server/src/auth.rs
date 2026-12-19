@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
 
 use crate::approval::Approvals;
+use crate::connections::Connections;
 
 /// Wrong PINs allowed before pairing pauses.
 const MAX_FAILURES: u32 = 5;
@@ -54,6 +55,7 @@ pub struct Access {
     state: Arc<Mutex<AccessState>>,
     changed: Arc<watch::Sender<()>>,
     approvals: Approvals,
+    connections: Connections,
 }
 
 pub(crate) enum PairError {
@@ -83,6 +85,7 @@ impl Access {
             state: Arc::new(Mutex::new(state)),
             changed: Arc::new(watch::channel(()).0),
             approvals: Approvals::default(),
+            connections: Connections::default(),
         }
     }
 
@@ -95,6 +98,19 @@ impl Access {
     /// "Ask before receiving" state.
     pub fn approvals(&self) -> &Approvals {
         &self.approvals
+    }
+
+    /// Open phone pages, running uploads and cancellations.
+    pub fn connections(&self) -> &Connections {
+        &self.connections
+    }
+
+    /// Forgets the device with `id` and stops everything it is doing: running uploads end
+    /// and its open pages are closed.
+    pub fn disconnect(&self, id: &str) -> bool {
+        let removed = self.revoke(id);
+        self.connections.drop_device(id);
+        removed
     }
 
     pub(crate) fn device(&self, token: &str) -> Option<Device> {
