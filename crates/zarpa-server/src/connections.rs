@@ -46,6 +46,8 @@ struct Inner {
     active: HashMap<UploadId, watch::Sender<bool>>,
     /// Uploads the PC cancelled, and when.
     cancelled: HashMap<UploadId, Instant>,
+    /// Who sent the bytes of each unfinished upload, by name and size.
+    parts: HashMap<(String, u64), String>,
 }
 
 /// Shared connection state. Cheap to clone.
@@ -114,6 +116,28 @@ impl Connections {
         if let Some(online) = state.online.get(device) {
             online.kick.send_replace(true);
         }
+    }
+
+    /// Records that `device` sent part of `name` (`size` bytes).
+    pub(crate) fn record_part(&self, device: Option<&str>, name: &str, size: u64) {
+        self.state().parts.insert(
+            (name.to_string(), size),
+            device.unwrap_or_default().to_string(),
+        );
+    }
+
+    /// The upload finished or was deleted.
+    pub(crate) fn forget_part(&self, name: &str, size: u64) {
+        self.state().parts.remove(&(name.to_string(), size));
+    }
+
+    /// Whether the unfinished upload of `name` was sent by `device`, so it may pause or
+    /// withdraw it. Another device's upload, or one this server never saw, is not.
+    pub(crate) fn owns_part(&self, device: Option<&str>, name: &str, size: u64) -> bool {
+        self.state()
+            .parts
+            .get(&(name.to_string(), size))
+            .is_some_and(|owner| owner == device.unwrap_or_default())
     }
 
     /// Whether the PC cancelled this upload recently.
@@ -263,6 +287,19 @@ mod tests {
         assert!(connections.is_cancelled(Some("a"), "f.bin", 10));
         assert!(!connections.is_cancelled(Some("b"), "f.bin", 10));
         assert!(!connections.is_cancelled(Some("a"), "f.bin", 11));
+    }
+
+    #[test]
+    fn only_the_sender_owns_an_unfinished_upload() {
+        let connections = Connections::default();
+        assert!(!connections.owns_part(Some("a"), "f", 1));
+        connections.record_part(Some("a"), "f", 1);
+        assert!(connections.owns_part(Some("a"), "f", 1));
+        assert!(!connections.owns_part(Some("b"), "f", 1));
+        assert!(!connections.owns_part(None, "f", 1));
+        assert!(!connections.owns_part(Some("a"), "f", 2));
+        connections.forget_part("f", 1);
+        assert!(!connections.owns_part(Some("a"), "f", 1));
     }
 
     #[test]

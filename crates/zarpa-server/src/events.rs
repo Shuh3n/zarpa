@@ -39,7 +39,14 @@ pub enum TransferEvent {
         #[serde(skip_serializing_if = "Option::is_none")]
         from: Option<Sender>,
     },
-    /// The PC cancelled the upload and what had arrived was deleted.
+    /// The sender paused the upload; what arrived stays for when it resumes.
+    Paused {
+        name: String,
+        size: u64,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        from: Option<Sender>,
+    },
+    /// The upload was cancelled, by the PC or by the sender, and what had arrived was deleted.
     Cancelled {
         name: String,
         size: u64,
