@@ -139,15 +139,18 @@ impl From<Progress> for ProgressBody {
 }
 
 async fn status(
-    State(store): State<Arc<FsStore>>,
-    State(access): State<Access>,
-    State(outbox): State<Outbox>,
-    State(uploaders): State<Uploaders>,
-    State(events): State<Events>,
+    State(state): State<AppState>,
     relay: Option<Extension<Relay>>,
     device: Option<Extension<Device>>,
     Query(q): Query<FileQuery>,
 ) -> Response {
+    let AppState {
+        store,
+        events,
+        access,
+        outbox,
+        uploaders,
+    } = state;
     let path = transfer::upload_path(&q.name);
     let device = device.map(|d| d.0);
     if access.connections().is_cancelled(
@@ -349,6 +352,8 @@ const PROGRESS_STEP: u64 = 1024 * 1024;
 /// look stalled on the PC.
 const PROGRESS_EVERY: Duration = Duration::from_secs(1);
 
+// One upload's file, its body, and how it reports and stops: splitting them adds nothing.
+#[allow(clippy::too_many_arguments)]
 async fn write_chunk(
     store: &FsStore,
     path: &SafeRelPath,
