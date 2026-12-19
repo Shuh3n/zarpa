@@ -241,3 +241,110 @@ async fn disconnect_closes_the_page_stops_uploads_and_unpairs() {
     assert_eq!(call(&app, status(10)).await.0, StatusCode::UNAUTHORIZED);
     drop(tx);
 }
+
+fn sender_request(method: &str, path: &str, token: &str) -> Request<Body> {
+    Request::builder()
+        .method(method)
+        .uri(path)
+        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+        .body(Body::empty())
+        .unwrap()
+}
+
+const OTHER: &str = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210";
+
+fn app_with_two_devices() -> (TempDir, Router, Events) {
+    let dir = tempfile::tempdir().unwrap();
+    let other = Device {
+        id: "dev2".into(),
+        token: OTHER.into(),
+        name: "iPad".into(),
+        paired_at: 2,
+    };
+    let access = Access::with_devices(vec![device(), other]);
+    let events = Events::new();
+    let router = zarpa_server::router_full(
+        dir.path().to_path_buf(),
+        events.clone(),
+        access,
+        Outbox::new(),
+    );
+    (dir, router, events)
+}
+
+#[tokio::test]
+async fn the_sender_can_withdraw_its_unfinished_upload() {
+    let (dir, app, events) = app_with_two_devices();
+    assert_eq!(call(&app, chunk(0, 6, b"abc")).await.0, StatusCode::OK);
+    let mut rx = events.subscribe();
+
+    let req = sender_request("DELETE", "/api/upload?name=a.bin&size=6", TOKEN);
+    assert_eq!(call(&app, req).await.0, StatusCode::NO_CONTENT);
+
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+    assert_eq!(
+        next(&mut rx).await,
+        TransferEvent::Cancelled {
+            name: "a.bin".into(),
+            size: 6,
+            from: sender(),
+        }
+    );
+    // Sending the same file again starts over and is not refused.
+    assert_eq!(call(&app, status(6)).await.1["offset"], 0);
+    assert_eq!(call(&app, chunk(0, 6, b"abc")).await.0, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn another_device_cannot_withdraw_or_pause_an_upload() {
+    let (dir, app, _events) = app_with_two_devices();
+    assert_eq!(call(&app, chunk(0, 6, b"abc")).await.0, StatusCode::OK);
+    for (method, path) in [
+        ("DELETE", "/api/upload?name=a.bin&size=6"),
+        ("POST", "/api/upload/pause?name=a.bin&size=6"),
+    ] {
+        let (code, body) = call(&app, sender_request(method, path, OTHER)).await;
+        assert_eq!(code, StatusCode::NOT_FOUND);
+        assert_eq!(body["error"], "unknownUpload");
+    }
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+}
+
+#[tokio::test]
+async fn a_finished_upload_cannot_be_withdrawn() {
+    let (dir, app, _events) = app_with_two_devices();
+    assert_eq!(call(&app, chunk(0, 3, b"abc")).await.0, StatusCode::OK);
+    let req = sender_request("DELETE", "/api/upload?name=a.bin&size=3", TOKEN);
+    assert_eq!(call(&app, req).await.0, StatusCode::NOT_FOUND);
+    assert!(dir.path().join("a.bin").is_file());
+}
+
+#[tokio::test]
+async fn pausing_tells_the_pc_and_keeps_what_arrived() {
+    let (dir, app, events) = app_with_two_devices();
+    assert_eq!(call(&app, chunk(0, 6, b"abc")).await.0, StatusCode::OK);
+    let mut rx = events.subscribe();
+
+    let req = sender_request("POST", "/api/upload/pause?name=a.bin&size=6", TOKEN);
+    assert_eq!(call(&app, req).await.0, StatusCode::NO_CONTENT);
+
+    assert_eq!(
+        next(&mut rx).await,
+        TransferEvent::Paused {
+            name: "a.bin".into(),
+            size: 6,
+            from: sender(),
+        }
+    );
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+    assert_eq!(call(&app, chunk(3, 6, b"def")).await.0, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn the_upload_controls_need_a_paired_device() {
+    let (_dir, app, _events) = app_with_two_devices();
+    let req = Request::delete("/api/upload?name=a.bin&size=6")
+        .body(Body::empty())
+        .unwrap();
+    assert_eq!(call(&app, req).await.0, StatusCode::UNAUTHORIZED);
+}

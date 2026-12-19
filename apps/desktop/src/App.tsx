@@ -201,6 +201,9 @@ function Screens() {
             onSend={sendJobs.send}
             onPair={sendJobs.pair}
             onCancel={sendJobs.cancel}
+            onPause={sendJobs.pause}
+            onResume={sendJobs.resume}
+            onMeasure={sendJobs.measure}
             onClearFinished={sendJobs.clearFinished}
             onOutboxAdd={() => void addToOutbox()}
             onOutboxRemove={(id) => void outbox.remove(id)}

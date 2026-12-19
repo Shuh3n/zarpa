@@ -9,7 +9,7 @@ use axum::extract::{FromRef, Query, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::middleware;
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post, put};
+use axum::routing::{delete, get, post, put};
 use axum::{Extension, Json, Router};
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
@@ -92,6 +92,9 @@ pub fn router(dest: PathBuf, events: Events, access: Access, outbox: Outbox) -> 
             state.access.clone(),
             relay::require_target,
         ))
+        // The sender's own controls over an upload it started: no approval needed.
+        .route("/api/upload", delete(withdraw))
+        .route("/api/upload/pause", post(pause))
         .route("/api/devices", get(relay::devices))
         .route("/api/events", get(events::stream))
         .route("/api/presence", get(connections::presence))
@@ -159,7 +162,7 @@ async fn status(
         q.size,
     ) {
         let _lock = store.lock(&path, q.size).await;
-        return cancelled(&store, &events, &path, q.size, device).await;
+        return cancelled(&store, &events, &access, &path, q.size, device).await;
     }
     let progress = store.progress(&path, q.size).await;
     // The PC may already have this file: the sender would skip every chunk, so the relay is
@@ -228,7 +231,7 @@ async fn receive_chunk(
     let connections = access.connections();
     if connections.is_cancelled(sender.as_deref(), &name, q.size) {
         drain(body).await;
-        return cancelled(&store, &events, &path, q.size, device).await;
+        return cancelled(&store, &events, &access, &path, q.size, device).await;
     }
 
     let progress = store.progress(&path, q.size).await;
@@ -263,6 +266,8 @@ async fn receive_chunk(
         return error(StatusCode::INSUFFICIENT_STORAGE, "diskFull");
     }
 
+    // Recorded before writing, so bytes left by a request cut short can still be withdrawn.
+    connections.record_part(sender.as_deref(), &name, q.size);
     let mut running = connections.start(sender.as_deref(), &name, q.size);
     let written = write_chunk(
         &store,
@@ -277,10 +282,15 @@ async fn receive_chunk(
     .await;
     drop(running);
     match written {
-        Ok(WriteOutcome::Stopped) => cancelled(&store, &events, &path, q.size, device).await,
+        Ok(WriteOutcome::Stopped) => {
+            cancelled(&store, &events, &access, &path, q.size, device).await
+        }
         Ok(WriteOutcome::Written(offset)) => {
             progress(offset);
             let complete = offset == q.size;
+            if complete {
+                connections.forget_part(&name, q.size);
+            }
             if complete {
                 match store.finalize(&path, q.size).await {
                     Ok(saved) => {
@@ -331,19 +341,90 @@ fn sender_of(device: &Device) -> Sender {
 async fn cancelled(
     store: &FsStore,
     events: &Events,
+    access: &Access,
     path: &SafeRelPath,
     size: u64,
     device: Option<Device>,
 ) -> Response {
+    discard(store, events, access, path, size, device).await;
+    error(StatusCode::GONE, "cancelled")
+}
+
+/// Deletes what arrived of an upload and tells the PC it was cancelled. The caller holds the
+/// upload's lock.
+async fn discard(
+    store: &FsStore,
+    events: &Events,
+    access: &Access,
+    path: &SafeRelPath,
+    size: u64,
+    device: Option<Device>,
+) {
     if let Err(err) = store.discard(path, size).await {
         eprintln!("Zarpa could not delete a cancelled upload: {err}");
     }
+    access.connections().forget_part(&path.to_string(), size);
     events.publish(TransferEvent::Cancelled {
         name: path.to_string(),
         size,
         from: device.as_ref().map(sender_of),
     });
-    error(StatusCode::GONE, "cancelled")
+}
+
+/// `DELETE /api/upload`: the sender gives up an unfinished upload of its own; what arrived
+/// is deleted. `404` if this device has no such upload here.
+async fn withdraw(
+    State(state): State<AppState>,
+    device: Option<Extension<Device>>,
+    Query(q): Query<FileQuery>,
+) -> Response {
+    let path = transfer::upload_path(&q.name);
+    let device = device.map(|d| d.0);
+    let id = device.as_ref().map(|d| d.id.as_str());
+    let connections = state.access.connections();
+    if !connections.owns_part(id, &path.to_string(), q.size) {
+        return error(StatusCode::NOT_FOUND, "unknownUpload");
+    }
+    let _lock = state.store.lock(&path, q.size).await;
+    // Checked again under the lock: the upload may have finished meanwhile.
+    if !connections.owns_part(id, &path.to_string(), q.size) {
+        return error(StatusCode::NOT_FOUND, "unknownUpload");
+    }
+    discard(
+        &state.store,
+        &state.events,
+        &state.access,
+        &path,
+        q.size,
+        device,
+    )
+    .await;
+    StatusCode::NO_CONTENT.into_response()
+}
+
+/// `POST /api/upload/pause`: the sender paused an unfinished upload of its own, so the PC
+/// shows it as paused rather than stalled.
+async fn pause(
+    State(state): State<AppState>,
+    device: Option<Extension<Device>>,
+    Query(q): Query<FileQuery>,
+) -> Response {
+    let path = transfer::upload_path(&q.name);
+    let device = device.map(|d| d.0);
+    let id = device.as_ref().map(|d| d.id.as_str());
+    if !state
+        .access
+        .connections()
+        .owns_part(id, &path.to_string(), q.size)
+    {
+        return error(StatusCode::NOT_FOUND, "unknownUpload");
+    }
+    state.events.publish(TransferEvent::Paused {
+        name: path.to_string(),
+        size: q.size,
+        from: device.as_ref().map(sender_of),
+    });
+    StatusCode::NO_CONTENT.into_response()
 }
 
 /// Bytes between progress events while a chunk is still arriving.

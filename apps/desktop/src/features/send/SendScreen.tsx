@@ -28,6 +28,8 @@ import {
   type SendFailure,
   type SendJob,
   type Target,
+  type Measured,
+  isActive,
 } from "./send";
 import "./SendScreen.css";
 
@@ -42,6 +44,10 @@ export interface SendScreenProps {
   /** Rejects with a {@link SendFailure}. */
   onPair: (target: Target, pin: string) => Promise<void>;
   onCancel: (jobId: string) => void;
+  onPause: (jobId: string) => void;
+  onResume: (jobId: string) => void;
+  /** Size and file count of picked paths; rejects with a {@link SendFailure}. */
+  onMeasure: (paths: string[]) => Promise<Measured[]>;
   onClearFinished: () => void;
   onOutboxAdd: () => void;
   onOutboxRemove: (id: string) => void;
@@ -106,6 +112,9 @@ export function SendScreen({
   onSend,
   onPair,
   onCancel,
+  onPause,
+  onResume,
+  onMeasure,
   onClearFinished,
   onOutboxAdd,
   onOutboxRemove,
@@ -129,6 +138,8 @@ export function SendScreen({
   const [noTargetDrop, setNoTargetDrop] = useState(false);
   const [dragOver, setDragOver] = useState<Zone | null>(null);
   const [mode, setMode] = useState<Mode>("pc");
+  /** Picked files and folders shown with their sizes until Send. */
+  const [staged, setStaged] = useState<Staged | null>(null);
   const ids = useId();
   const pcZone = useRef<HTMLDivElement>(null);
   const phonesZone = useRef<HTMLDivElement>(null);
@@ -156,14 +167,39 @@ export function SendScreen({
     }
   };
 
+  /** Adds `paths` to the list to send to `to`; another target starts a new list. */
+  const stage = async (to: Target, name: string, paths: string[]) => {
+    setFailure(null);
+    try {
+      const items = await onMeasure(paths);
+      setStaged((prev) => {
+        const kept = prev && JSON.stringify(prev.target) === JSON.stringify(to) ? prev.items : [];
+        const added = items.filter((i) => !kept.some((k) => k.path === i.path));
+        return { target: to, name, items: [...kept, ...added] };
+      });
+    } catch (err) {
+      setFailure(toFailure(err));
+    }
+  };
+
   const pick = async (picker: () => Promise<string[] | string | null>) => {
     if (!target) return;
     const picked = await picker();
     if (!picked || picked.length === 0) return;
-    await start({ target, name: targetName, paths: Array.isArray(picked) ? picked : [picked] });
+    await stage(target, targetName, Array.isArray(picked) ? picked : [picked]);
   };
 
-  const hasFinished = jobs.some((job) => job.state !== "running");
+  const sendStaged = () => {
+    if (!staged) return;
+    setStaged(null);
+    void start({
+      target: staged.target,
+      name: staged.name,
+      paths: staged.items.map((i) => i.path),
+    });
+  };
+
+  const hasFinished = jobs.some((job) => !isActive(job.state));
 
   // The listener lives as long as the screen; it reads the latest target through this ref.
   const onDropRef = useRef<(zone: Zone, paths: string[]) => void>(() => {});
@@ -173,7 +209,7 @@ export function SendScreen({
         onOutboxDrop(paths);
       } else if (target) {
         setNoTargetDrop(false);
-        void start({ target, name: targetName, paths });
+        void stage(target, targetName, paths);
       } else {
         setNoTargetDrop(true);
       }
@@ -240,6 +276,19 @@ export function SendScreen({
                 {t("sendChooseFolder")}
               </Button>
             </DropZone>
+            {staged && (
+              <StagedList
+                staged={staged}
+                onRemove={(path) =>
+                  setStaged((prev) => {
+                    const items = prev ? prev.items.filter((i) => i.path !== path) : [];
+                    return prev && items.length > 0 ? { ...prev, items } : null;
+                  })
+                }
+                onSend={sendStaged}
+                onClear={() => setStaged(null)}
+              />
+            )}
             {noTargetDrop && !target && (
               <p role="alert" className="setting__hint">
                 {t("sendNoTarget")}
@@ -277,7 +326,13 @@ export function SendScreen({
                 <ul className="send__list">
                   <AnimatePresence initial={false}>
                     {jobs.map((job) => (
-                      <JobRow key={job.id} job={job} onCancel={onCancel} />
+                      <JobRow
+                        key={job.id}
+                        job={job}
+                        onCancel={onCancel}
+                        onPause={onPause}
+                        onResume={onResume}
+                      />
                     ))}
                   </AnimatePresence>
                 </ul>
@@ -671,7 +726,7 @@ function PinModal({
 
 function jobStatus(job: SendJob): ProgressStatus {
   if (job.fileState === "failed" || job.state === "failed") return "error";
-  if (job.state === "cancelled") return "warning";
+  if (job.state === "cancelled" || job.state === "paused") return "warning";
   return job.fileState === "done" || job.fileState === "skipped" ? "success" : "active";
 }
 
@@ -683,6 +738,8 @@ function jobText(t: Translate, job: SendJob): string {
         : t("sendJobFinished");
     case "cancelled":
       return t("sendJobCancelled");
+    case "paused":
+      return t("sendJobPaused");
     case "failed":
       return t("sendJobFailed");
     case "running":
@@ -696,10 +753,19 @@ function jobText(t: Translate, job: SendJob): string {
   }
 }
 
-function JobRow({ job, onCancel }: { job: SendJob; onCancel: (jobId: string) => void }) {
+function JobRow({
+  job,
+  onCancel,
+  onPause,
+  onResume,
+}: {
+  job: SendJob;
+  onCancel: (jobId: string) => void;
+  onPause: (jobId: string) => void;
+  onResume: (jobId: string) => void;
+}) {
   const { t } = useI18n();
   const fraction = job.size === 0 ? (job.fileState === "sending" ? 0 : 1) : job.sent / job.size;
-  const running = job.state === "running";
   return (
     <motion.li
       layout
@@ -727,11 +793,82 @@ function JobRow({ job, onCancel }: { job: SendJob; onCancel: (jobId: string) => 
             </span>
           ))}
       </div>
-      {running && (
-        <Button variant="ghost" size="sm" onClick={() => onCancel(job.id)}>
-          {t("cancel")}
-        </Button>
+      {isActive(job.state) && (
+        <div className="send__actions">
+          {job.state === "running" ? (
+            <Button variant="ghost" size="sm" onClick={() => onPause(job.id)}>
+              {t("pause")}
+            </Button>
+          ) : (
+            <Button variant="ghost" size="sm" onClick={() => onResume(job.id)}>
+              {t("resume")}
+            </Button>
+          )}
+          <Button variant="ghost" size="sm" onClick={() => onCancel(job.id)}>
+            {t("cancel")}
+          </Button>
+        </div>
       )}
     </motion.li>
+  );
+}
+
+interface Staged {
+  target: Target;
+  name: string;
+  items: Measured[];
+}
+
+/** What was picked, with sizes, waiting for Send. */
+function StagedList({
+  staged,
+  onRemove,
+  onSend,
+  onClear,
+}: {
+  staged: Staged;
+  onRemove: (path: string) => void;
+  onSend: () => void;
+  onClear: () => void;
+}) {
+  const { t } = useI18n();
+  const total = staged.items.reduce((sum, i) => sum + i.size, 0);
+  const title = t("sendStagedTitle", { name: staged.name });
+  return (
+    <section className="send__staged" aria-label={title}>
+      <div className="send__staged-header">
+        <span className="send__name">{title}</span>
+        <span className="send__meta">
+          {t("sendStagedTotal", { count: staged.items.length, size: formatBytes(total) })}
+        </span>
+      </div>
+      <ul className="send__list">
+        {staged.items.map((item) => (
+          <li key={item.path} className="send__item">
+            <div className="send__text">
+              <span className="send__name">{item.name}</span>
+              <span className="send__meta">
+                <span>{formatBytes(item.size)}</span>
+                {item.files > 1 && <span>{t("sendStagedFiles", { count: item.files })}</span>}
+              </span>
+            </div>
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-label={t("sendStagedRemove", { name: item.name })}
+              onClick={() => onRemove(item.path)}
+            >
+              <Icon name="trash" size={16} />
+            </Button>
+          </li>
+        ))}
+      </ul>
+      <div className="send__staged-actions">
+        <Button variant="ghost" onClick={onClear}>
+          {t("sendStagedClear")}
+        </Button>
+        <Button onClick={onSend}>{t("sendStagedSend")}</Button>
+      </div>
+    </section>
   );
 }

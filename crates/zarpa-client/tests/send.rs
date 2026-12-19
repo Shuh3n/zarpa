@@ -430,3 +430,99 @@ fn plan_folder_of_a_file_is_an_error() {
     write_file(&file, 1);
     assert!(plan_folder(&file).is_err());
 }
+
+/// Sends `file` until the first chunk is confirmed, then stops as a pause or cancel would.
+async fn stop_after_first_chunk(sender: &Sender, file: &std::path::Path, name: &str) {
+    let cancel = CancellationToken::new();
+    let trigger = cancel.clone();
+    let progress = move |p: Progress| {
+        if p.sent > 0 {
+            trigger.cancel();
+        }
+    };
+    let err = sender
+        .send_file(file, name, progress, &cancel)
+        .await
+        .unwrap_err();
+    assert!(matches!(err, SendError::Cancelled), "{err:?}");
+}
+
+fn entries(dir: &std::path::Path) -> usize {
+    std::fs::read_dir(dir).unwrap().count()
+}
+
+#[tokio::test]
+async fn withdrawing_deletes_what_arrived_and_the_file_can_be_sent_again() {
+    let (dest, src) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let access = Access::with_devices(Vec::new());
+    let server = start("127.0.0.1:0", dest.path(), access.clone()).await;
+    let sender = paired(&access, &server.url()).await;
+    let file = src.path().join("big.bin");
+    write_file(&file, 20 * MIB);
+    stop_after_first_chunk(&sender, &file, "big.bin").await;
+    assert_eq!(entries(dest.path()), 1);
+
+    sender.withdraw("big.bin", 20 * MIB as u64).await.unwrap();
+    assert_eq!(entries(dest.path()), 0);
+
+    let sent = sender
+        .send_file(&file, "big.bin", |_| {}, &CancellationToken::new())
+        .await
+        .unwrap();
+    assert!(!sent.skipped);
+    assert_eq!(
+        std::fs::read(received(dest.path(), "big.bin")).unwrap(),
+        std::fs::read(&file).unwrap()
+    );
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn a_paused_send_keeps_what_arrived_and_resumes_from_it() {
+    let (dest, src) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let access = Access::with_devices(Vec::new());
+    let server = start("127.0.0.1:0", dest.path(), access.clone()).await;
+    let sender = paired(&access, &server.url()).await;
+    let file = src.path().join("big.bin");
+    write_file(&file, 20 * MIB);
+    stop_after_first_chunk(&sender, &file, "big.bin").await;
+
+    sender
+        .notify_paused("big.bin", 20 * MIB as u64)
+        .await
+        .unwrap();
+    assert_eq!(entries(dest.path()), 1);
+
+    let (log, progress) = recorder();
+    sender
+        .send_file(&file, "big.bin", progress, &CancellationToken::new())
+        .await
+        .unwrap();
+    assert!(
+        log.lock().unwrap()[0].sent > 0,
+        "resumed from what had arrived"
+    );
+    assert_eq!(
+        std::fs::read(received(dest.path(), "big.bin")).unwrap(),
+        std::fs::read(&file).unwrap()
+    );
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn withdrawing_a_finished_or_unknown_upload_is_not_an_error() {
+    let (dest, src) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let access = Access::with_devices(Vec::new());
+    let server = start("127.0.0.1:0", dest.path(), access.clone()).await;
+    let sender = paired(&access, &server.url()).await;
+    let file = src.path().join("a.bin");
+    write_file(&file, 1000);
+    sender
+        .send_file(&file, "a.bin", |_| {}, &CancellationToken::new())
+        .await
+        .unwrap();
+    sender.withdraw("a.bin", 1000).await.unwrap();
+    sender.withdraw("never.bin", 5).await.unwrap();
+    assert!(received(dest.path(), "a.bin").is_file());
+    server.stop().await;
+}

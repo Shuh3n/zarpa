@@ -230,6 +230,54 @@ impl Sender {
         results
     }
 
+    /// Tells the receiver the unfinished upload of `remote_name` (`size` bytes) is paused, so
+    /// it shows it as paused rather than stalled. What arrived stays there.
+    pub async fn notify_paused(&self, remote_name: &str, size: u64) -> Result<(), SendError> {
+        self.upload_control(
+            reqwest::Method::POST,
+            "/api/upload/pause",
+            remote_name,
+            size,
+        )
+        .await
+    }
+
+    /// Deletes what the receiver has of the unfinished upload of `remote_name` (`size` bytes).
+    /// Nothing to delete (never started, or already complete) is not an error.
+    pub async fn withdraw(&self, remote_name: &str, size: u64) -> Result<(), SendError> {
+        self.upload_control(reqwest::Method::DELETE, "/api/upload", remote_name, size)
+            .await
+    }
+
+    async fn upload_control(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        remote_name: &str,
+        size: u64,
+    ) -> Result<(), SendError> {
+        let response = self
+            .client
+            .request(
+                method,
+                format!(
+                    "{}{path}?name={}&size={size}",
+                    self.base,
+                    encode(remote_name)
+                ),
+            )
+            .bearer_auth(&self.token)
+            .timeout(STATUS_TIMEOUT)
+            .send()
+            .await
+            .map_err(|e| SendError::Http(e.to_string()))?;
+        match response.status() {
+            s if s.is_success() || s == StatusCode::NOT_FOUND => Ok(()),
+            StatusCode::UNAUTHORIZED => Err(SendError::Unpaired),
+            s => Err(SendError::Http(format!("HTTP {}", s.as_u16()))),
+        }
+    }
+
     /// One round of the protocol: learn the receiver's offset if unknown, else upload one chunk.
     /// `Ok(true)` once the receiver has the whole file.
     async fn step(

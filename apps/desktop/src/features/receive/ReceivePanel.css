@@ -314,6 +314,7 @@
   color: var(--c-success);
 }
 
+.transfer[data-state="paused"] .transfer__state,
 .transfer[data-state="noSignal"] .transfer__state,
 .transfer[data-state="disconnected"] .transfer__state,
 .transfer[data-state="pending"] .transfer__state {

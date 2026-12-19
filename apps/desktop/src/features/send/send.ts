@@ -45,7 +45,15 @@ export type SendFailure =
   | { kind: "network"; detail: string };
 
 export type FileState = "sending" | "done" | "skipped" | "failed";
-export type JobState = "running" | "finished" | "cancelled" | "failed";
+export type JobState = "running" | "paused" | "finished" | "cancelled" | "failed";
+
+/** Mirrors the desktop `send::Measured`: a picked file or folder, before it is sent. */
+export interface Measured {
+  path: string;
+  name: string;
+  size: number;
+  files: number;
+}
 
 /** Mirrors the desktop `send::SendEvent`: per-file progress, or the end of a job (no `file`). */
 export interface SendEvent {
@@ -55,7 +63,7 @@ export interface SendEvent {
   total?: number;
   sent?: number;
   size?: number;
-  state: FileState | "finished" | "cancelled";
+  state: FileState | "finished" | "cancelled" | "paused";
   error?: SendFailure;
 }
 
@@ -80,6 +88,9 @@ const isFailure = (value: unknown): value is SendFailure =>
   value !== null &&
   typeof (value as { kind?: unknown }).kind === "string";
 
+/** A job that is not over: running or paused. */
+export const isActive = (state: JobState) => state === "running" || state === "paused";
+
 /** Pure: the jobs after `event`. A job is created by its first event, wherever it arrives. */
 export function applySendEvent(jobs: SendJob[], event: SendEvent): SendJob[] {
   const current: SendJob = jobs.find((j) => j.id === event.jobId) ?? {
@@ -96,7 +107,10 @@ export function applySendEvent(jobs: SendJob[], event: SendEvent): SendJob[] {
   let next: SendJob;
   if (event.file === undefined) {
     const ended =
-      event.state === "finished" || event.state === "cancelled" || event.state === "failed";
+      event.state === "finished" ||
+      event.state === "cancelled" ||
+      event.state === "failed" ||
+      event.state === "paused";
     next = {
       ...current,
       state: !ended
@@ -105,15 +119,21 @@ export function applySendEvent(jobs: SendJob[], event: SendEvent): SendJob[] {
           ? "finished"
           : event.state === "cancelled"
             ? "cancelled"
-            : "failed",
+            : event.state === "paused"
+              ? "paused"
+              : "failed",
       error: event.error ?? current.error,
     };
   } else {
     const fileState =
-      event.state === "finished" || event.state === "cancelled" ? "sending" : event.state;
+      event.state === "finished" || event.state === "cancelled" || event.state === "paused"
+        ? "sending"
+        : event.state;
     const sameFile = current.file === event.file && current.position === (event.index ?? 0) + 1;
     next = {
       ...current,
+      // A paused job that sends again was resumed.
+      state: current.state === "paused" ? "running" : current.state,
       file: event.file,
       position: (event.index ?? 0) + 1,
       total: event.total ?? current.total,
@@ -195,16 +215,22 @@ export function useSendJobs() {
   const pair = useCallback(async (target: Target, pin: string) => {
     await invoke<void>("pair_peer", { target, pin });
   }, []);
-  const cancel = useCallback((jobId: string) => {
-    void invoke("cancel_send", { jobId }).catch((err: unknown) =>
-      console.warn("cancel_send failed", err),
-    );
+  const control = useCallback((command: string, jobId: string) => {
+    void invoke(command, { jobId }).catch((err: unknown) => console.warn(`${command} failed`, err));
   }, []);
-  const clearFinished = useCallback(
-    () => setJobs((list) => list.filter((j) => j.state === "running")),
+  const cancel = useCallback((jobId: string) => control("cancel_send", jobId), [control]);
+  const pause = useCallback((jobId: string) => control("pause_send", jobId), [control]);
+  const resume = useCallback((jobId: string) => control("resume_send", jobId), [control]);
+  /** Rejects with a {@link SendFailure}. */
+  const measure = useCallback(
+    (paths: string[]) => invoke<Measured[]>("measure_paths", { paths }),
     [],
   );
-  return { jobs, send, pair, cancel, clearFinished };
+  const clearFinished = useCallback(
+    () => setJobs((list) => list.filter((j) => isActive(j.state))),
+    [],
+  );
+  return { jobs, send, pair, cancel, pause, resume, measure, clearFinished };
 }
 
 /** Files the user picked, or null if they cancelled. */

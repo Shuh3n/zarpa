@@ -33,6 +33,18 @@ function setup(overrides: Partial<SendScreenProps> = {}) {
     onSend: vi.fn().mockResolvedValue(undefined),
     onPair: vi.fn().mockResolvedValue(undefined),
     onCancel: vi.fn(),
+    onPause: vi.fn(),
+    onResume: vi.fn(),
+    onMeasure: vi.fn((paths: string[]) =>
+      Promise.resolve(
+        paths.map((path, i) => ({
+          path,
+          name: path.split("\\").pop() ?? path,
+          size: (i + 1) * 1024 * 1024,
+          files: 1,
+        })),
+      ),
+    ),
     onClearFinished: vi.fn(),
     onOutboxAdd: vi.fn(),
     onOutboxRemove: vi.fn(),
@@ -53,6 +65,12 @@ function setup(overrides: Partial<SendScreenProps> = {}) {
     </I18nProvider>,
   );
   return props;
+}
+
+/** Picks with `button`, then confirms the list of files with Send. */
+async function chooseAndSend(button: string) {
+  await userEvent.click(screen.getByRole("button", { name: button }));
+  await userEvent.click(await screen.findByRole("button", { name: "Send" }));
 }
 
 const openMode = (name: string) => userEvent.click(screen.getByRole("tab", { name }));
@@ -113,7 +131,7 @@ describe("SendScreen", () => {
   it("sends the chosen files to the chosen PC", async () => {
     const props = setup();
     await userEvent.click(screen.getByRole("button", { name: "Send to OFICINA" }));
-    await userEvent.click(screen.getByRole("button", { name: "Choose files" }));
+    await chooseAndSend("Choose files");
     await waitFor(() =>
       expect(props.onSend).toHaveBeenCalledWith(
         { peerId: "p2", address: "192.168.1.9", port: 9000 },
@@ -125,7 +143,7 @@ describe("SendScreen", () => {
   it("sends a folder", async () => {
     const props = setup();
     await userEvent.click(screen.getByRole("button", { name: "Send to SALA-PC" }));
-    await userEvent.click(screen.getByRole("button", { name: "Choose folder" }));
+    await chooseAndSend("Choose folder");
     await waitFor(() =>
       expect(props.onSend).toHaveBeenCalledWith(
         { peerId: "p1", address: "192.168.1.7", port: 8000 },
@@ -137,7 +155,7 @@ describe("SendScreen", () => {
   it("sends to a typed address, port 8000 by default", async () => {
     const props = setup({ peers: [] });
     await userEvent.type(screen.getByLabelText("Address"), "10.0.0.4");
-    await userEvent.click(screen.getByRole("button", { name: "Choose files" }));
+    await chooseAndSend("Choose files");
     await waitFor(() =>
       expect(props.onSend).toHaveBeenCalledWith({ address: "10.0.0.4", port: 8000 }, [
         "C:\\a.txt",
@@ -166,7 +184,7 @@ describe("SendScreen", () => {
       .mockResolvedValueOnce(undefined);
     const props = setup({ onSend });
     await userEvent.click(screen.getByRole("button", { name: "Send to SALA-PC" }));
-    await userEvent.click(screen.getByRole("button", { name: "Choose files" }));
+    await chooseAndSend("Choose files");
     const dialog = await screen.findByRole("dialog", { name: "PIN of SALA-PC" });
     await userEvent.type(within(dialog).getByLabelText("PIN"), "123456");
     await userEvent.click(within(dialog).getByRole("button", { name: "Pair and send" }));
@@ -182,7 +200,7 @@ describe("SendScreen", () => {
     const onPair = vi.fn().mockRejectedValue({ kind: "badPin" });
     setup({ onSend, onPair });
     await userEvent.click(screen.getByRole("button", { name: "Send to SALA-PC" }));
-    await userEvent.click(screen.getByRole("button", { name: "Choose files" }));
+    await chooseAndSend("Choose files");
     const dialog = await screen.findByRole("dialog");
     await userEvent.type(within(dialog).getByLabelText("PIN"), "000000");
     await userEvent.click(within(dialog).getByRole("button", { name: "Pair and send" }));
@@ -192,7 +210,7 @@ describe("SendScreen", () => {
   it("says why a send was refused", async () => {
     setup({ onSend: vi.fn().mockRejectedValue({ kind: "diskFull" }) });
     await userEvent.click(screen.getByRole("button", { name: "Send to SALA-PC" }));
-    await userEvent.click(screen.getByRole("button", { name: "Choose files" }));
+    await chooseAndSend("Choose files");
     expect(
       await screen.findByText("The other PC has no room for these files."),
     ).toBeInTheDocument();
@@ -209,6 +227,58 @@ describe("SendScreen", () => {
     );
     await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(props.onCancel).toHaveBeenCalledWith("job-1");
+  });
+
+  it("pauses a running job and resumes a paused one", async () => {
+    const props = setup({ jobs: [job, { ...job, id: "job-2", state: "paused" }] });
+    expect(screen.getByText("Paused")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Pause" }));
+    expect(props.onPause).toHaveBeenCalledWith("job-1");
+    await userEvent.click(screen.getByRole("button", { name: "Resume" }));
+    expect(props.onResume).toHaveBeenCalledWith("job-2");
+    // Both are not over: each can still be cancelled, and none counts as finished.
+    expect(screen.getAllByRole("button", { name: "Cancel" })).toHaveLength(2);
+    expect(screen.getByRole("button", { name: "Clear finished" })).toBeDisabled();
+  });
+
+  it("shows what was picked with sizes and sends nothing until Send", async () => {
+    const props = setup();
+    await userEvent.click(screen.getByRole("button", { name: "Send to SALA-PC" }));
+    await userEvent.click(screen.getByRole("button", { name: "Choose files" }));
+    const list = await screen.findByRole("region", { name: "Ready to send to SALA-PC" });
+    expect(props.onMeasure).toHaveBeenCalledWith(["C:\\a.txt", "C:\\b.txt"]);
+    expect(within(list).getByText("a.txt")).toBeInTheDocument();
+    expect(within(list).getByText("1.0 MB")).toBeInTheDocument();
+    expect(within(list).getByText("2 items · 3.0 MB")).toBeInTheDocument();
+    expect(props.onSend).not.toHaveBeenCalled();
+
+    await userEvent.click(within(list).getByRole("button", { name: "Remove a.txt" }));
+    expect(within(list).queryByText("a.txt")).not.toBeInTheDocument();
+    await userEvent.click(within(list).getByRole("button", { name: "Send" }));
+    await waitFor(() =>
+      expect(props.onSend).toHaveBeenCalledWith(
+        { peerId: "p1", address: "192.168.1.7", port: 8000 },
+        ["C:\\b.txt"],
+      ),
+    );
+    expect(screen.queryByRole("region", { name: /Ready to send/ })).not.toBeInTheDocument();
+  });
+
+  it("clears what was picked without sending", async () => {
+    const props = setup();
+    await userEvent.click(screen.getByRole("button", { name: "Send to SALA-PC" }));
+    await userEvent.click(screen.getByRole("button", { name: "Choose files" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Clear" }));
+    expect(screen.queryByRole("region", { name: /Ready to send/ })).not.toBeInTheDocument();
+    expect(props.onSend).not.toHaveBeenCalled();
+  });
+
+  it("says why picked files cannot be sent", async () => {
+    setup({ onMeasure: vi.fn().mockRejectedValue({ kind: "network", detail: "gone" }) });
+    await userEvent.click(screen.getByRole("button", { name: "Send to SALA-PC" }));
+    await userEvent.click(screen.getByRole("button", { name: "Choose files" }));
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: /Ready to send/ })).not.toBeInTheDocument();
   });
 
   it("shows how a job ended and clears the finished ones", async () => {
@@ -261,7 +331,7 @@ describe("SendScreen", () => {
     const onSend = vi.fn().mockRejectedValue({ kind: "unpaired" });
     setup({ onSend });
     await userEvent.click(screen.getByRole("button", { name: "Send to SALA-PC" }));
-    await userEvent.click(screen.getByRole("button", { name: "Choose files" }));
+    await chooseAndSend("Choose files");
     const dialog = await screen.findByRole("dialog");
     expect(dialog.querySelectorAll(".pin-input__cell")).toHaveLength(6);
   });
@@ -287,6 +357,7 @@ describe("SendScreen", () => {
         screen.getByRole("group", { name: "Drop files to send them to the PC" }),
       ).toHaveAttribute("data-active", "true");
       act(() => emit({ type: "drop", x: 10, y: 50, paths: ["C:\\pics"] }));
+      await userEvent.click(await screen.findByRole("button", { name: "Send" }));
       const target = { peerId: "p1", address: "192.168.1.7", port: 8000 };
       await waitFor(() => expect(props.onSend).toHaveBeenCalledWith(target, ["C:\\pics"]));
       expect(props.onOutboxDrop).not.toHaveBeenCalled();

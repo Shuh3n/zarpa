@@ -12,6 +12,7 @@ export interface Sender {
 export type TransferEvent =
   | { type: "progress"; name: string; size: number; received: number; from?: Sender }
   | { type: "completed"; name: string; size: number; path: string; from?: Sender }
+  | { type: "paused"; name: string; size: number; from?: Sender }
   | { type: "cancelled"; name: string; size: number; from?: Sender };
 
 export interface Transfer {
@@ -26,10 +27,13 @@ export interface Transfer {
   from?: Sender;
   /** When the last event for it arrived (ms since epoch). */
   updatedAt: number;
+  /** The sender paused it; the next bytes clear this. */
+  paused?: boolean;
 }
 
 /** What the PC shows about the connection behind a transfer. */
-export type ConnectionState = "receiving" | "noSignal" | "disconnected" | "cancelled" | "done";
+export type ConnectionState =
+  "receiving" | "paused" | "noSignal" | "disconnected" | "cancelled" | "done";
 
 /** No bytes for this long while the phone page is open counts as no signal. */
 export const STALL_MS = 10_000;
@@ -42,6 +46,8 @@ export function connectionState(
 ): ConnectionState {
   if (transfer.status === "done") return "done";
   if (transfer.status === "cancelled") return "cancelled";
+  // Paused first: a phone that pauses because its page was left is also gone.
+  if (transfer.paused) return "paused";
   if (transfer.from && !online.has(transfer.from.id)) return "disconnected";
   return now - transfer.updatedAt > STALL_MS ? "noSignal" : "receiving";
 }
@@ -85,6 +91,13 @@ export function applyTransferEvent(
       received: Math.max(event.received, current?.received ?? 0),
       status: current?.status ?? "active",
       ...(current?.path ? { path: current.path } : {}),
+    };
+  } else if (event.type === "paused") {
+    next = {
+      ...common,
+      received: current?.received ?? 0,
+      status: current?.status ?? "active",
+      paused: true,
     };
   } else if (event.type === "completed") {
     next = { ...common, received: event.size, status: "done", path: event.path };
