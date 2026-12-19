@@ -95,6 +95,8 @@ pub fn router(dest: PathBuf, events: Events, access: Access, outbox: Outbox) -> 
         // The sender's own controls over an upload it started: no approval needed.
         .route("/api/upload", delete(withdraw))
         .route("/api/upload/pause", post(pause))
+        // Asked when the page opens, before any file is picked.
+        .route("/api/access", get(auth::request_access))
         .route("/api/devices", get(relay::devices))
         .route("/api/events", get(events::stream))
         .route("/api/presence", get(connections::presence))

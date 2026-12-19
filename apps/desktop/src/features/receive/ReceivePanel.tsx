@@ -548,9 +548,13 @@ function PendingRow({
       transition={transition.base}
     >
       <div className="transfer__top">
-        <Icon name={fileIcon(request.file)} size={18} className="transfer__icon" />
-        <span className="transfer__name">{request.file}</span>
-        <span className="transfer__size">{formatBytes(request.size)}</span>
+        <Icon
+          name={request.file ? fileIcon(request.file) : "devices"}
+          size={18}
+          className="transfer__icon"
+        />
+        <span className="transfer__name">{request.file || t("connectRow")}</span>
+        {request.file && <span className="transfer__size">{formatBytes(request.size)}</span>}
         {onDecline && (
           <Button variant="ghost" size="sm" onClick={() => onDecline(request.id)}>
             {t("decline")}

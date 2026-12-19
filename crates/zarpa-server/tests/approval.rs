@@ -275,3 +275,94 @@ async fn question_stays_while_another_request_still_waits() {
     access.approvals().answer(&id, true);
     assert_eq!(second.await.unwrap().0, StatusCode::OK);
 }
+
+fn access_request() -> Request<Body> {
+    Request::get("/api/access")
+        .header(header::AUTHORIZATION, format!("Bearer {TOKEN}"))
+        .body(Body::empty())
+        .unwrap()
+}
+
+/// The next connection request the PC is asked about: no file yet.
+async fn next_connect(events: &mut tokio::sync::broadcast::Receiver<ApprovalEvent>) -> String {
+    loop {
+        if let ApprovalEvent::Requested {
+            id,
+            from,
+            file,
+            size,
+        } = events.recv().await.unwrap()
+        {
+            assert_eq!((from.as_str(), file.as_str(), size), ("iPhone", "", 0));
+            return id;
+        }
+    }
+}
+
+#[tokio::test]
+async fn connecting_asks_the_pc_before_any_file_and_lets_uploads_in() {
+    let (dir, app, access) = app(Duration::from_secs(10));
+    let mut events = access.approvals().subscribe();
+    let waiting = tokio::spawn({
+        let app = app.clone();
+        async move { call(&app, access_request()).await }
+    });
+    let id = next_connect(&mut events).await;
+    assert!(access.approvals().answer(&id, true));
+    assert_eq!(
+        waiting.await.unwrap(),
+        (StatusCode::OK, json!({ "accepted": true }))
+    );
+
+    assert_eq!(
+        call(&app, status()).await.0,
+        StatusCode::OK,
+        "no second prompt"
+    );
+    assert_eq!(call(&app, chunk()).await.0, StatusCode::OK);
+    assert_eq!(call(&app, access_request()).await.0, StatusCode::OK);
+    assert!(access.approvals().pending().is_empty());
+    assert_eq!(std::fs::read(dir.path().join("a.txt")).unwrap(), b"abc");
+}
+
+#[tokio::test]
+async fn a_declined_connection_gets_403_and_can_ask_again() {
+    let (_dir, app, access) = app(Duration::from_secs(10));
+    let mut events = access.approvals().subscribe();
+    let waiting = tokio::spawn({
+        let app = app.clone();
+        async move { call(&app, access_request()).await }
+    });
+    let id = next_connect(&mut events).await;
+    access.approvals().answer(&id, false);
+    assert_eq!(
+        waiting.await.unwrap(),
+        (StatusCode::FORBIDDEN, json!({ "error": "declined" }))
+    );
+    assert_eq!(call(&app, chunk()).await.0, StatusCode::FORBIDDEN);
+
+    let again = tokio::spawn({
+        let app = app.clone();
+        async move { call(&app, access_request()).await }
+    });
+    let id = next_connect(&mut events).await;
+    access.approvals().answer(&id, true);
+    assert_eq!(again.await.unwrap().0, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn connecting_without_asking_is_allowed_at_once() {
+    let (_dir, app, access) = app(Duration::from_secs(10));
+    access.approvals().set_enabled(false);
+    assert_eq!(
+        call(&app, access_request()).await,
+        (StatusCode::OK, json!({ "accepted": true }))
+    );
+}
+
+#[tokio::test]
+async fn connecting_needs_a_paired_device() {
+    let (_dir, app, _access) = app(Duration::from_secs(10));
+    let req = Request::get("/api/access").body(Body::empty()).unwrap();
+    assert_eq!(call(&app, req).await.0, StatusCode::UNAUTHORIZED);
+}

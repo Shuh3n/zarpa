@@ -12,6 +12,14 @@ describe("IncomingRequestModal", () => {
     expect(screen.getByText("Starting with DCIM/photo.jpg (2.5 MB).")).toBeInTheDocument();
   });
 
+  it("asks about a device that wants to connect before picking files", () => {
+    render(<IncomingRequestModal request={{ ...request, file: "", size: 0 }} onAnswer={vi.fn()} />);
+    expect(screen.getByRole("dialog", { name: "iPhone wants to connect" })).toBeInTheDocument();
+    expect(
+      screen.getByText("Once you accept, it can pick files and send them to this PC."),
+    ).toBeInTheDocument();
+  });
+
   it("accepts", async () => {
     const onAnswer = vi.fn();
     render(<IncomingRequestModal request={request} onAnswer={onAnswer} />);

@@ -331,4 +331,11 @@ describe("incoming connections", () => {
     await userEvent.click(within(row).getByRole("button", { name: "Decline" }));
     expect(props.onDecline).toHaveBeenCalledWith("7");
   });
+
+  it("lists a device that wants to connect, with no file yet", () => {
+    setup({ requests: [{ id: "8", from: "iPhone", file: "", size: 0 }], onDecline: vi.fn() });
+    const row = screen.getByText("Wants to connect").closest("li")!;
+    expect(row).toHaveTextContent("From iPhone");
+    expect(row).not.toHaveTextContent("0 B");
+  });
 });

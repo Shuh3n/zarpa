@@ -318,6 +318,30 @@
         font-size: 12px;
       }
       /* Opened from the PC's Send screen: only the files the PC offers. */
+      #gate {
+        margin: 8px 0 16px;
+        padding: 16px;
+        border-radius: var(--radius-md);
+        background: var(--c-surface);
+        text-align: center;
+      }
+      #gate p {
+        margin: 0;
+      }
+      #gate button {
+        margin-top: 12px;
+        border: 0;
+        font: inherit;
+        cursor: pointer;
+      }
+      /* Until the PC lets this device in, nothing can be picked. */
+      .gated #target,
+      .gated #target-hint,
+      .gated .btns,
+      .gated #drop,
+      .gated #staged {
+        display: none;
+      }
       .view-downloads #target,
       .view-downloads #target-hint,
       .view-downloads .btns,
@@ -430,6 +454,12 @@
       </form>
     </section>
     <section id="send" class="pane" hidden>
+      <div id="gate" role="status" hidden>
+        <p id="gate-msg"></p>
+        <button id="gate-retry" class="btn" type="button" data-i18n="askAgain" hidden>
+          Ask again
+        </button>
+      </div>
       <label id="target"
         ><span data-i18n="sendTo">Send to another device</span>
         <select id="target-select" aria-describedby="target-hint"></select>
@@ -499,6 +529,9 @@
           notAccepted: "The PC did not accept the files. Make sure Receive is turned on there.",
           notSent: "not sent",
           cancelledByPc: "cancelled on the PC",
+          waitingPc: "Waiting for the PC to accept this device…",
+          declinedPc: "The PC did not accept this device.",
+          askAgain: "Ask again",
           sendNow: "Send",
           clear: "Clear",
           remove: "Remove",
@@ -556,6 +589,9 @@
           notAccepted: "El PC no aceptó los archivos. Revisa que tenga Recibir activado.",
           notSent: "no enviado",
           cancelledByPc: "cancelado desde el PC",
+          waitingPc: "Esperando que el PC acepte este dispositivo…",
+          declinedPc: "El PC no aceptó este dispositivo.",
+          askAgain: "Pedir de nuevo",
           sendNow: "Enviar",
           clear: "Vaciar",
           remove: "Quitar",
@@ -628,7 +664,52 @@
         paired ? startDownloads() : stopDownloads();
         paired ? startPresence() : stopPresence();
         if (paired) refreshDevices();
+        if (paired) requestAccess();
       }
+
+      /**
+       * Asks the PC to let this device send, before any file is picked. Answers at once when
+       * the PC does not ask or already accepted it; otherwise the pickers wait for the answer.
+       */
+      let accessSeq = 0;
+      async function requestAccess() {
+        if (VIEW_DOWNLOADS) return;
+        const seq = ++accessSeq;
+        const current = () => seq === accessSeq;
+        // Only shown if the answer takes a moment, so an open PC shows no flash.
+        const slow = setTimeout(() => current() && gate(T("waitingPc"), false), 300);
+        try {
+          const r = await fetch("/api/access", { cache: "no-store" });
+          if (!current()) return;
+          if (r.status === 401) showPane(false, T("unpaired"));
+          else if (r.ok) gate(null);
+          else gate(T("declinedPc"), true);
+        } catch {
+          if (!current()) return;
+          gate(T("waitingPc"), false);
+          setTimeout(() => current() && requestAccess(), 2000);
+        } finally {
+          clearTimeout(slow);
+        }
+      }
+
+      /** Hides the pickers behind `message`, or shows them when `message` is null. */
+      function gate(message, retry = false) {
+        $("#send").classList.toggle("gated", message !== null);
+        $("#gate").hidden = message === null;
+        $("#gate-msg").textContent = message || "";
+        $("#gate-retry").hidden = !retry;
+      }
+      $("#gate-retry").onclick = () => requestAccess();
+
+      // An acceptance lapses after a few quiet minutes: asking again now and then keeps it
+      // while the page is open, and coming back to the page checks it again.
+      setInterval(() => {
+        if (!$("#send").hidden && !document.hidden && $("#gate").hidden) requestAccess();
+      }, 60 * 1000);
+      document.addEventListener("visibilitychange", () => {
+        if (!document.hidden && !$("#send").hidden) requestAccess();
+      });
 
       /** The device id picked to receive the next uploads; "" means this PC. */
       let target = "";
