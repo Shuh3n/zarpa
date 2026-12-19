@@ -622,7 +622,9 @@
         $("#pair").hidden = paired;
         $("#send").hidden = !paired;
         $("#pair-msg").textContent = message;
-        if (!paired) $("#pin").focus();
+        // On a phone, focus without a tap leaves the field focused but the keyboard closed,
+        // and later taps do not open it: the boxes are focused from the tap instead.
+        if (!paired && !matchMedia("(pointer: coarse)").matches) $("#pin").focus();
         paired ? startDownloads() : stopDownloads();
         paired ? startPresence() : stopPresence();
         if (paired) refreshDevices();
@@ -789,6 +791,8 @@
         $("#pair-msg").textContent = "";
         if (drawPin().length === 6) $("#pair-form").requestSubmit();
       });
+      // Focusing inside the tap is what makes iPhone open the keyboard.
+      $("#pin-boxes").addEventListener("click", () => $("#pin").focus());
       $("#pin").addEventListener("focus", drawPin);
       $("#pin").addEventListener("blur", drawPin);
 
