@@ -19,12 +19,17 @@ pub struct Settings {
     /// get the safe choice.
     #[serde(default = "require_pin_default")]
     pub require_pin: bool,
-    /// Each device needs the user's OK before it may send. Off unless chosen.
-    #[serde(default)]
+    /// Each device needs the user's OK before it may send. On unless turned off; settings
+    /// saved before this option existed get it on too.
+    #[serde(default = "ask_before_receiving_default")]
     pub ask_before_receiving: bool,
 }
 
 fn require_pin_default() -> bool {
+    true
+}
+
+fn ask_before_receiving_default() -> bool {
     true
 }
 
@@ -60,7 +65,7 @@ mod tests {
             dest: dir.join("Zarpa"),
             port: 8000,
             require_pin: true,
-            ask_before_receiving: false,
+            ask_before_receiving: true,
         }
     }
 
@@ -82,14 +87,14 @@ mod tests {
             dest: dir.path().join("Elsewhere"),
             port: 9123,
             require_pin: false,
-            ask_before_receiving: true,
+            ask_before_receiving: false,
         };
         save(&file, &saved).unwrap();
         assert_eq!(load(&file, sample(dir.path())), saved);
     }
 
     #[test]
-    fn settings_saved_before_pins_existed_require_a_pin() {
+    fn settings_saved_before_pins_existed_require_a_pin_and_ask() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("settings.json");
         let dest = dir.path().join("Old");
@@ -98,7 +103,7 @@ mod tests {
         let loaded = load(&file, sample(dir.path()));
         assert_eq!(loaded.port, 8123);
         assert!(loaded.require_pin);
-        assert!(!loaded.ask_before_receiving);
+        assert!(loaded.ask_before_receiving);
     }
 
     #[test]

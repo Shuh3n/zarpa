@@ -3,6 +3,7 @@
 mod api;
 mod approval;
 mod auth;
+mod connections;
 mod events;
 mod outbox;
 mod relay;
@@ -18,7 +19,8 @@ use tokio::net::TcpListener;
 
 pub use approval::{ApprovalEvent, Approvals, IncomingRequest};
 pub use auth::{Access, Device};
-pub use events::{Events, TransferEvent};
+pub use connections::{Connections, PresenceEvent};
+pub use events::{Events, Sender, TransferEvent};
 pub use outbox::{Outbox, OutboxItem};
 
 /// All routes, saving uploads under `dest`, open to anyone, with nobody listening to events.

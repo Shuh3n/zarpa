@@ -42,6 +42,8 @@ const APPROVAL_EVENT: &str = "incoming-request";
 const OUTBOX_EVENT: &str = "outbox-changed";
 /// Tauri event sent after the list of PCs on the network changes.
 const PEERS_EVENT: &str = "peers-changed";
+/// A paired phone opened or closed the Zarpa page.
+const PRESENCE_EVENT: &str = "presence";
 /// Name shown to other PCs when the system gives none.
 const FALLBACK_PC_NAME: &str = "Zarpa PC";
 
@@ -278,6 +280,46 @@ fn revoke_device(state: State<'_, AppState>, id: String) -> bool {
     state.access.revoke(&id)
 }
 
+/// Unpairs the device and stops everything it is sending; its page goes back to the PIN.
+#[tauri::command]
+fn disconnect_device(state: State<'_, AppState>, id: String) -> bool {
+    state.access.disconnect(&id)
+}
+
+/// Stops an incoming file and deletes what arrived. `from` is the sending device's id.
+#[tauri::command]
+fn cancel_transfer(state: State<'_, AppState>, name: String, size: u64, from: Option<String>) {
+    state
+        .access
+        .connections()
+        .cancel(from.as_deref(), &name, size);
+}
+
+/// Ids of the paired devices that have the Zarpa page open.
+#[tauri::command]
+fn online_devices(state: State<'_, AppState>) -> Vec<String> {
+    state.access.connections().online()
+}
+
+/// Tells the window when a paired phone opens or closes the page.
+fn forward_presence(app: AppHandle, access: &Access) {
+    let mut events = access.connections().subscribe();
+    tauri::async_runtime::spawn(async move {
+        loop {
+            match events.recv().await {
+                Ok(event) => {
+                    let _ = app.emit(PRESENCE_EVENT, &event);
+                }
+                // The window reloads the online list on its own; keep going.
+                Err(RecvError::Lagged(_)) => {
+                    let _ = app.emit(PRESENCE_EVENT, ());
+                }
+                Err(RecvError::Closed) => break,
+            }
+        }
+    });
+}
+
 /// Saves paired devices after every change and tells the window.
 fn watch_access(app: AppHandle, access: &Access, devices_file: PathBuf) {
     let mut changes = access.changes();
@@ -472,7 +514,10 @@ fn forward_events(app: AppHandle, events: &Events) {
                 Err(RecvError::Closed) => break,
             };
             let _ = app.emit(TRANSFER_EVENT, &event);
-            if let TransferEvent::Completed { name, size, path } = event {
+            if let TransferEvent::Completed {
+                name, size, path, ..
+            } = event
+            {
                 let entry = Entry {
                     name,
                     path,
@@ -503,7 +548,7 @@ pub fn run() {
                 dest: paths.download_dir()?.join("Zarpa"),
                 port: DEFAULT_PORT,
                 require_pin: true,
-                ask_before_receiving: false,
+                ask_before_receiving: true,
             };
             let settings = settings::load(&settings_file, defaults);
             let data_dir = paths.app_data_dir()?;
@@ -563,6 +608,7 @@ pub fn run() {
             forward_events(app.handle().clone(), &events);
             watch_access(app.handle().clone(), &access, devices_file);
             forward_approvals(app.handle().clone(), &access);
+            forward_presence(app.handle().clone(), &access);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -576,6 +622,9 @@ pub fn run() {
             renew_pin,
             set_receiving,
             revoke_device,
+            disconnect_device,
+            cancel_transfer,
+            online_devices,
             pending_requests,
             answer_request,
             outbox_list,

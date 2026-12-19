@@ -432,6 +432,7 @@
           offline: "Cannot reach the PC. Check the cable or the network.",
           notAccepted: "The PC did not accept the files. Make sure Receive is turned on there.",
           notSent: "not sent",
+          cancelledByPc: "cancelled on the PC",
           downloads: "Downloads from the PC",
           sendTo: "Send to another device",
           thisPc: "This PC",
@@ -474,6 +475,7 @@
           offline: "No se puede llegar al PC. Revisa el cable o la red.",
           notAccepted: "El PC no aceptó los archivos. Revisa que tenga Recibir activado.",
           notSent: "no enviado",
+          cancelledByPc: "cancelado desde el PC",
           downloads: "Descargas del PC",
           sendTo: "Enviar a otro dispositivo",
           thisPc: "Este PC",
@@ -528,6 +530,7 @@
         $("#pair-msg").textContent = message;
         if (!paired) $("#pin").focus();
         paired ? startDownloads() : stopDownloads();
+        paired ? startPresence() : stopPresence();
         if (paired) refreshDevices();
       }
 
@@ -638,6 +641,31 @@
         if (/Windows/.test(ua)) return "Windows PC";
         if (/Macintosh/.test(ua)) return "Mac";
         return "Browser";
+      }
+
+      /** Held open while paired, so the PC sees this phone as connected. */
+      let presence = null;
+      function startPresence() {
+        stopPresence();
+        const source = new EventSource("/api/presence");
+        let opened = false;
+        source.onopen = () => (opened = true);
+        source.onerror = async () => {
+          // Closed after it was open: the PC may have disconnected this phone.
+          if (source.readyState !== EventSource.CLOSED || !opened || presence !== source) return;
+          presence = null;
+          try {
+            const r = await fetch("/api/session", { cache: "no-store" });
+            if (!(await r.json()).paired) showPane(false, T("unpaired"));
+          } catch {
+            // Offline: the next upload or download notices.
+          }
+        };
+        presence = source;
+      }
+      function stopPresence() {
+        if (presence) presence.close();
+        presence = null;
       }
 
       async function checkSession() {
@@ -796,6 +824,7 @@
         const r = await fetch("/api/status?" + q, { cache: "no-store" });
         if (r.status === 401) throw unpaired();
         if (r.status === 403) throw notAccepted();
+        if (r.status === 410) throw cancelledByPc();
         if (r.status === 409) {
           throw Object.assign(new Error(T("nameTaken")), { fatal: true });
         }
@@ -821,6 +850,53 @@
         refused = true;
         $("#total").textContent = T("notAccepted");
         return Object.assign(new Error(T("notAccepted")), { fatal: true });
+      }
+
+      /** The PC cancelled this file: it stops, the rest of the batch goes on. */
+      function cancelledByPc() {
+        return Object.assign(new Error(T("cancelledByPc")), { fatal: true, cancelled: true });
+      }
+
+      /** No upload progress for this long means the connection went quiet: start again. */
+      const STALL_MS = 20 * 1000;
+
+      /** PUTs one chunk; rejects if no bytes go out for STALL_MS. */
+      function putChunk(url, blob, onProgress) {
+        return new Promise((resolve, reject) => {
+          const xhr = new XMLHttpRequest();
+          let timer;
+          const quiet = () => {
+            clearTimeout(timer);
+            timer = setTimeout(() => {
+              xhr.abort();
+              reject(new Error("stalled"));
+            }, STALL_MS);
+          };
+          xhr.open("PUT", url);
+          xhr.responseType = "text";
+          xhr.upload.onprogress = (e) => {
+            quiet();
+            onProgress(e.loaded);
+          };
+          // Waiting for the answer after the last byte counts too.
+          xhr.upload.onload = quiet;
+          xhr.onload = () => {
+            clearTimeout(timer);
+            let body = {};
+            try {
+              body = JSON.parse(xhr.responseText);
+            } catch {
+              // Not JSON: the status says enough.
+            }
+            resolve({ status: xhr.status, ok: xhr.status >= 200 && xhr.status < 300, body });
+          };
+          xhr.onerror = () => {
+            clearTimeout(timer);
+            reject(new Error("network error"));
+          };
+          quiet();
+          xhr.send(blob);
+        });
       }
 
       /** Stops the upload and sends the user back to the PIN form. */
@@ -859,29 +935,31 @@
               return true;
             }
             const end = Math.min(state.offset + CHUNK, f.size);
-            const r = await fetch("/api/chunk?" + q + "&offset=" + state.offset, {
-              method: "PUT",
-              body: f.slice(state.offset, end),
-            });
+            const from = state.offset;
+            const r = await putChunk(
+              "/api/chunk?" + q + "&offset=" + from,
+              f.slice(from, end),
+              (sent) => {
+                row.classList.remove("retry");
+                setRow(
+                  row,
+                  f.size ? ((from + sent) / f.size) * 100 : 100,
+                  fmt(from + sent) + " / " + fmt(f.size),
+                );
+              },
+            );
             if (r.status === 401) throw unpaired();
             if (r.status === 403) throw notAccepted();
+            if (r.status === 410) throw cancelledByPc();
             if (r.status === 507) throw Object.assign(new Error(T("diskFull")), { fatal: true });
-            if (
-              r.status === 400 &&
-              (
-                await r
-                  .clone()
-                  .json()
-                  .catch(() => ({}))
-              ).error === "unknownDevice"
-            ) {
+            if (r.status === 400 && r.body.error === "unknownDevice") {
               refreshDevices();
               throw Object.assign(new Error(T("unknownDevice")), { fatal: true });
             }
             if (r.status === 400 || r.status === 413)
               throw Object.assign(new Error(T("rejected")), { fatal: true });
             if (!r.ok && r.status !== 409) throw new Error("HTTP " + r.status);
-            state = await r.json();
+            state = r.body;
             lastOk = Date.now();
             row.classList.remove("retry");
             const s = (Date.now() - t0) / 1000 || 1;
@@ -897,6 +975,12 @@
             );
           } catch (err) {
             state = null;
+            if (err.cancelled) {
+              row.classList.remove("retry");
+              row.classList.add("err");
+              setRow(row, 0, T("cancelledByPc"));
+              return false;
+            }
             if (err.fatal || Date.now() - lastOk > MAX_WAIT_MS) {
               row.classList.remove("retry");
               row.classList.add("err");

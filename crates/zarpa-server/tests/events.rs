@@ -49,7 +49,8 @@ async fn upload_reports_progress_then_completion() {
         TransferEvent::Progress {
             name: "clips/a.mov".into(),
             size: 10,
-            received: 5
+            received: 5,
+            from: None,
         }
     );
 
@@ -62,7 +63,8 @@ async fn upload_reports_progress_then_completion() {
         TransferEvent::Progress {
             name: "clips/a.mov".into(),
             size: 10,
-            received: 10
+            received: 10,
+            from: None,
         }
     );
     assert_eq!(
@@ -71,6 +73,7 @@ async fn upload_reports_progress_then_completion() {
             name: "clips/a.mov".into(),
             size: 10,
             path: dir.path().join("clips").join("a.mov"),
+            from: None,
         }
     );
 }

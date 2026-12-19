@@ -297,6 +297,33 @@
   font-size: 12px;
 }
 
+.transfer__status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  color: var(--c-muted);
+  font-size: 12px;
+}
+
+.transfer__state {
+  font-weight: 600;
+}
+
+.transfer[data-state="receiving"] .transfer__state,
+.transfer[data-state="done"] .transfer__state {
+  color: var(--c-success);
+}
+
+.transfer[data-state="noSignal"] .transfer__state,
+.transfer[data-state="disconnected"] .transfer__state,
+.transfer[data-state="pending"] .transfer__state {
+  color: var(--c-warning);
+}
+
+.transfer[data-state="cancelled"] .transfer__state {
+  color: var(--c-danger);
+}
+
 .help-steps {
   display: flex;
   flex-direction: column;

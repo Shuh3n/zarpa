@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use axum::body::Body;
 use axum::extract::{FromRef, Query, State};
@@ -19,7 +19,8 @@ use zarpa_core::transfer::{self, ChunkRejection, Progress};
 
 use crate::auth::Device;
 use crate::auth::{self, Access};
-use crate::events::{self, Events, TransferEvent};
+use crate::connections;
+use crate::events::{self, Events, Sender, TransferEvent};
 use crate::outbox::{self, Outbox};
 use crate::relay::{self, Relay, Uploaders};
 use crate::store::FsStore;
@@ -93,6 +94,7 @@ pub fn router(dest: PathBuf, events: Events, access: Access, outbox: Outbox) -> 
         ))
         .route("/api/devices", get(relay::devices))
         .route("/api/events", get(events::stream))
+        .route("/api/presence", get(connections::presence))
         .route("/api/outbox", get(outbox::list))
         .route("/api/outbox/{id}", get(outbox::download))
         .route_layer(middleware::from_fn_with_state(
@@ -137,14 +139,28 @@ impl From<Progress> for ProgressBody {
 }
 
 async fn status(
-    State(store): State<Arc<FsStore>>,
-    State(access): State<Access>,
-    State(outbox): State<Outbox>,
-    State(uploaders): State<Uploaders>,
+    State(state): State<AppState>,
     relay: Option<Extension<Relay>>,
+    device: Option<Extension<Device>>,
     Query(q): Query<FileQuery>,
 ) -> Response {
+    let AppState {
+        store,
+        events,
+        access,
+        outbox,
+        uploaders,
+    } = state;
     let path = transfer::upload_path(&q.name);
+    let device = device.map(|d| d.0);
+    if access.connections().is_cancelled(
+        device.as_ref().map(|d| d.id.as_str()),
+        &path.to_string(),
+        q.size,
+    ) {
+        let _lock = store.lock(&path, q.size).await;
+        return cancelled(&store, &events, &path, q.size, device).await;
+    }
     let progress = store.progress(&path, q.size).await;
     // The PC may already have this file: the sender would skip every chunk, so the relay is
     // offered here. Only if this sender uploaded it, though: a name and a size prove nothing,
@@ -177,12 +193,11 @@ async fn chunk(
     };
     // The work runs in its own task so a client that disconnects cannot cancel it half way:
     // the bytes that arrived are written, the lock is released, and the client resumes.
-    let sender = device.map(|d| d.0.id);
     tokio::spawn(receive_chunk(
         state,
         q,
         relay.map(|r| r.0),
-        sender,
+        device.map(|d| d.0),
         len,
         body,
     ))
@@ -194,7 +209,7 @@ async fn receive_chunk(
     state: AppState,
     q: ChunkQuery,
     relay: Option<Relay>,
-    sender: Option<String>,
+    device: Option<Device>,
     len: u64,
     body: Body,
 ) -> Response {
@@ -207,7 +222,14 @@ async fn receive_chunk(
     } = state;
     let path = transfer::upload_path(&q.name);
     let name = path.to_string();
+    let sender = device.as_ref().map(|d| d.id.clone());
+    let from = device.as_ref().map(sender_of);
     let _lock = store.lock(&path, q.size).await;
+    let connections = access.connections();
+    if connections.is_cancelled(sender.as_deref(), &name, q.size) {
+        drain(body).await;
+        return cancelled(&store, &events, &path, q.size, device).await;
+    }
 
     let progress = store.progress(&path, q.size).await;
     match transfer::check_chunk(progress, q.offset, len, q.size) {
@@ -232,6 +254,7 @@ async fn receive_chunk(
             name: name.clone(),
             size: q.size,
             received,
+            from: from.clone(),
         })
     };
     // Refuse up front what cannot fit, instead of filling the disk and failing half way.
@@ -240,7 +263,21 @@ async fn receive_chunk(
         return error(StatusCode::INSUFFICIENT_STORAGE, "diskFull");
     }
 
-    match write_chunk(&store, &path, q.size, q.offset, len, body, &progress).await {
+    let mut running = connections.start(sender.as_deref(), &name, q.size);
+    let written = write_chunk(
+        &store,
+        &path,
+        q.size,
+        q.offset,
+        len,
+        body,
+        &progress,
+        &mut running.stopped,
+    )
+    .await;
+    drop(running);
+    match written {
+        Ok(WriteOutcome::Stopped) => cancelled(&store, &events, &path, q.size, device).await,
         Ok(WriteOutcome::Written(offset)) => {
             progress(offset);
             let complete = offset == q.size;
@@ -252,6 +289,7 @@ async fn receive_chunk(
                             name: name.clone(),
                             size: q.size,
                             path: saved.clone(),
+                            from: from.clone(),
                         });
                         if let Some(id) = &sender {
                             uploaders.record(saved.clone(), id);
@@ -277,11 +315,45 @@ enum WriteOutcome {
     /// New offset after writing what arrived (less than declared if the client disconnected).
     Written(u64),
     LongerThanDeclared,
+    /// The PC cancelled the upload while it was arriving.
+    Stopped,
+}
+
+fn sender_of(device: &Device) -> Sender {
+    Sender {
+        id: device.id.clone(),
+        name: device.name.clone(),
+    }
+}
+
+/// Deletes what arrived of a cancelled upload and tells the device with `410 cancelled`.
+/// The caller holds the upload's lock.
+async fn cancelled(
+    store: &FsStore,
+    events: &Events,
+    path: &SafeRelPath,
+    size: u64,
+    device: Option<Device>,
+) -> Response {
+    if let Err(err) = store.discard(path, size).await {
+        eprintln!("Zarpa could not delete a cancelled upload: {err}");
+    }
+    events.publish(TransferEvent::Cancelled {
+        name: path.to_string(),
+        size,
+        from: device.as_ref().map(sender_of),
+    });
+    error(StatusCode::GONE, "cancelled")
 }
 
 /// Bytes between progress events while a chunk is still arriving.
 const PROGRESS_STEP: u64 = 1024 * 1024;
+/// Longest gap between progress events while bytes keep arriving, so a slow upload does not
+/// look stalled on the PC.
+const PROGRESS_EVERY: Duration = Duration::from_secs(1);
 
+// One upload's file, its body, and how it reports and stops: splitting them adds nothing.
+#[allow(clippy::too_many_arguments)]
 async fn write_chunk(
     store: &FsStore,
     path: &SafeRelPath,
@@ -290,12 +362,23 @@ async fn write_chunk(
     len: u64,
     body: Body,
     progress: &impl Fn(u64),
+    stopped: &mut tokio::sync::watch::Receiver<bool>,
 ) -> std::io::Result<WriteOutcome> {
     let mut file = store.open_part(path, size, offset).await?;
     let mut written = 0u64;
     let mut stream = body.into_data_stream();
-    // A broken frame or a silent client means it went away: keep what arrived, it resumes.
-    while let Ok(Some(Ok(bytes))) = tokio::time::timeout(IDLE_TIMEOUT, stream.next()).await {
+    let mut reported = Instant::now();
+    loop {
+        let next = tokio::select! {
+            next = tokio::time::timeout(IDLE_TIMEOUT, stream.next()) => next,
+            true = async { stopped.wait_for(|stop| *stop).await.is_ok() } => {
+                // Closed now, not later in the background, so the caller can delete it.
+                drop(file.into_std().await);
+                return Ok(WriteOutcome::Stopped);
+            }
+        };
+        // A broken frame or a silent client means it went away: keep what arrived, it resumes.
+        let Ok(Some(Ok(bytes))) = next else { break };
         if written + bytes.len() as u64 > len {
             file.set_len(offset).await?;
             return Ok(WriteOutcome::LongerThanDeclared);
@@ -303,8 +386,10 @@ async fn write_chunk(
         file.write_all(&bytes).await?;
         let before = written;
         written += bytes.len() as u64;
-        if before / PROGRESS_STEP != written / PROGRESS_STEP && written < len {
+        let step = before / PROGRESS_STEP != written / PROGRESS_STEP;
+        if (step || reported.elapsed() >= PROGRESS_EVERY) && written < len {
             progress(offset + written);
+            reported = Instant::now();
         }
     }
     file.flush().await?;

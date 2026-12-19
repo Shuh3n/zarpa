@@ -19,7 +19,12 @@ import {
 } from "./features/send/send";
 import { SendScreen } from "./features/send/SendScreen";
 import { useServerInfo } from "./features/receive/serverInfo";
-import { useTransfers, type TransferEvent } from "./features/receive/transfers";
+import {
+  useNow,
+  useOnlineDevices,
+  useTransfers,
+  type TransferEvent,
+} from "./features/receive/transfers";
 import { pickFolder, useAccess, useSettings, type Settings } from "./features/settings/settings";
 import { SettingsScreen } from "./features/settings/SettingsScreen";
 import { useUpdater } from "./features/update/useUpdater";
@@ -118,7 +123,10 @@ function Screens() {
     },
     [toast, t],
   );
-  const { transfers, clearFinished } = useTransfers(onTransfer);
+  const { transfers, clearFinished, cancel, disconnect } = useTransfers(onTransfer);
+  const online = useOnlineDevices();
+  // Ticks only while something is arriving, to tell a stalled upload.
+  const now = useNow(screen === "receive" && transfers.some((t) => t.status === "active"));
 
   const startReceiving = async () => {
     try {
@@ -163,6 +171,12 @@ function Screens() {
           <ReceivePanel
             info={info}
             transfers={transfers}
+            requests={requests}
+            online={online}
+            now={now}
+            onCancel={cancel}
+            onDisconnect={disconnect}
+            onDecline={(id) => answer(id, false)}
             onCopy={(url) => navigator.clipboard.writeText(url)}
             onOpenFolder={() => {
               if (info) showFile(info.dest);
