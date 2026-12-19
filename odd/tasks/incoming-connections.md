@@ -14,11 +14,12 @@ Branch: `feat/incoming-connections`. Delivery: ask-on-risk. Runners: `cargo test
 ## Tasks
 
 - T1 S1 inline: default on. Commit 7ea4e4c.
-- T2 S2-S4 inline: server presence (`/api/presence` SSE), sender on transfer events, cancel and disconnect.
-- T3 S2-S4 inline: desktop commands, event forwarding and incoming rows.
-- T4 S4-S5 inline: phone page presence, cancelled handling, stall detection and resume.
+- T2 S2-S4 inline: server presence (`/api/presence` SSE), sender on transfer events, cancel and disconnect. Done: d064574, clippy follow-up.
+- T3 S2-S4 inline: desktop commands, event forwarding and incoming rows. Done: beb8411.
+- T4 S4-S5 inline: phone page presence, cancelled handling, stall detection and resume. Done: last commit.
 
 ## Log
 
 - L1 (2026-12-19): "agrega la opción que, por ejemplo, dicen incoming, entonces que el PC pueda cancelar como un incoming, o sea, que algo que ya está vinculado, como por ejemplo cuando está recibiendo, si ya está pidiendo con un celular, que muestre qué celular es, que muestre, puede ver el nombre, si sigue conectado, si se desconectó, si está pendiente, así que, o sea, cómo era el estado de esa conexión, y que él pueda desconectar o cancelar esa conexión"
 - L2: Design accepted by the user ("Sí, impleméntalo"): SSE presence, per-row states, Cancel and Disconnect buttons, phone stall resume included.
+- L3: Verification: `cargo test --workspace` green, `cargo clippy --workspace --all-targets -- -D warnings` clean, `npx vitest run` 159 + new tests green, `tsc` and `eslint` clean. Not checked on a real phone. Known gap: cancelling an upload whose phone is already gone leaves its `.part` until that phone sends again.
