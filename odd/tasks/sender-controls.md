@@ -14,12 +14,14 @@ Branch: `feat/sender-controls` (on top of `fix/ios-upload-hang`). Delivery: ask-
 
 ## Tasks
 
-- T1 S2 inline: server `DELETE /api/chunk` (sender cancels: deletes its own `.part`) and `POST /api/pause` (PC shows "Paused"), owner-checked.
-- T2 S1-S5 inline: phone page staging list, per-file controls, auto-pause, wake lock, interrupted list.
-- T3 S2 inline: PC backend pause/resume of send jobs.
-- T4 S1-S2 inline: PC UI size preview, pause/resume buttons; desktop shows "Paused" for incoming.
+- [x] T1 S2 inline: server `DELETE /api/upload` (sender withdraws its own unfinished upload) and `POST /api/upload/pause` (PC shows "Paused"), owner-checked. Commit d10dbb8.
+- [x] T2 S1-S5 inline: phone page staging list, per-file pause/resume/cancel, auto-pause on leaving, wake lock, interrupted list. Checked in the browser against the probe server.
+- [x] T3 S2 inline: client `notify_paused`/`withdraw`, desktop pause/resume/cancel of send jobs, `measure_paths`.
+- [x] T4 S1-S2 inline: PC size preview before Send, pause/resume buttons; receiving PC shows "Paused by the sender".
 
 ## Log
 
 - L1 (2026-12-19): user request, verbatim in the session: size before sending, sender pause/cancel, auto-pause when leaving, background or Dynamic Island if possible, keep the phone awake.
 - L2: Design accepted ("Sí, impleméntalo"): preview list, pause/resume/cancel, auto-pause on leaving, wake lock, interrupted list; background/Dynamic Island/notifications out of reach for a web page.
+- L3: Checks: cargo test --workspace and clippy -D warnings clean; vitest 172 passed; tsc, eslint, prettier clean. Browser run of the phone page: staged list with sizes and remove; pause keeps 8 MB on the PC, resume finishes; hidden page pauses and visible page resumes; cancel deletes the `.part` (status offset 8 MB -> 0); interrupted list shown after reload. Fixed during the run: a chunk read while pausing was still sent.
+- L4: Not verified on a real iPhone yet (wake lock, leaving the page, lock screen).

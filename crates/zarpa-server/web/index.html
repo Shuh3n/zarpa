@@ -172,6 +172,55 @@
       .row.err .meta {
         color: var(--c-danger);
       }
+      .row.paused .meta {
+        color: var(--c-warning);
+      }
+      .row .head {
+        display: flex;
+        gap: 12px;
+        align-items: baseline;
+      }
+      .row .head .name {
+        flex: 1;
+      }
+      .size {
+        flex: none;
+        color: var(--c-muted);
+        font-family: var(--font-mono);
+        font-size: 12px;
+      }
+      .acts {
+        display: flex;
+        gap: 8px;
+        margin-top: 8px;
+      }
+      .acts:empty {
+        display: none;
+      }
+      .acts button,
+      button.btn {
+        border: 0;
+        font: inherit;
+        cursor: pointer;
+      }
+      .acts button {
+        padding: 6px 12px;
+        border-radius: var(--radius-md);
+        background: var(--c-surface-2);
+        color: var(--c-text);
+        font-size: 13px;
+      }
+      #staged,
+      #unfinished {
+        margin-top: 20px;
+      }
+      #staged-total {
+        font-weight: 600;
+      }
+      #unfinished h2 {
+        margin: 0 0 4px;
+        font-size: 16px;
+      }
       [hidden] {
         display: none !important;
       }
@@ -274,6 +323,8 @@
       .view-downloads .btns,
       .view-downloads #drop,
       .view-downloads #total,
+      .view-downloads #staged,
+      .view-downloads #unfinished,
       .view-downloads #list {
         display: none;
       }
@@ -394,6 +445,21 @@
         /></label>
       </div>
       <div id="drop" data-i18n="drop">or drag &amp; drop files and folders here</div>
+      <section id="staged" hidden aria-labelledby="staged-total">
+        <div id="staged-total"></div>
+        <div id="staged-list"></div>
+        <div class="btns">
+          <button id="send-btn" class="btn" type="button" data-i18n="sendNow">Send</button>
+          <button id="clear-btn" class="btn alt" type="button" data-i18n="clear">Clear</button>
+        </div>
+      </section>
+      <section id="unfinished" hidden aria-labelledby="unfinished-title">
+        <h2 id="unfinished-title" data-i18n="unfinishedTitle">Interrupted</h2>
+        <p class="hint" data-i18n="unfinishedHint">
+          Pick the same file again to continue where it stopped.
+        </p>
+        <div id="unfinished-list"></div>
+      </section>
       <div id="total" aria-live="polite"></div>
       <div id="list"></div>
       <div id="downloads" hidden>
@@ -433,6 +499,20 @@
           notAccepted: "The PC did not accept the files. Make sure Receive is turned on there.",
           notSent: "not sent",
           cancelledByPc: "cancelled on the PC",
+          sendNow: "Send",
+          clear: "Clear",
+          remove: "Remove",
+          pause: "Pause",
+          resume: "Resume",
+          cancel: "Cancel",
+          discard: "Discard",
+          stagedTotal: "Ready to send: {n} files, {size}",
+          paused: "paused · {sent} / {size}",
+          pausedAway: "paused while you were away · {sent} / {size}",
+          cancelledByYou: "cancelled",
+          unfinishedTitle: "Interrupted",
+          unfinishedHint: "Pick the same file again to continue where it stopped.",
+          unfinishedRow: "{sent} of {size} sent",
           downloads: "Downloads from the PC",
           sendTo: "Send to another device",
           thisPc: "This PC",
@@ -476,6 +556,20 @@
           notAccepted: "El PC no aceptó los archivos. Revisa que tenga Recibir activado.",
           notSent: "no enviado",
           cancelledByPc: "cancelado desde el PC",
+          sendNow: "Enviar",
+          clear: "Vaciar",
+          remove: "Quitar",
+          pause: "Pausar",
+          resume: "Reanudar",
+          cancel: "Cancelar",
+          discard: "Descartar",
+          stagedTotal: "Listo para enviar: {n} archivos, {size}",
+          paused: "en pausa · {sent} / {size}",
+          pausedAway: "en pausa mientras saliste · {sent} / {size}",
+          cancelledByYou: "cancelado",
+          unfinishedTitle: "Interrumpidos",
+          unfinishedHint: "Elige el mismo archivo otra vez para continuar donde quedó.",
+          unfinishedRow: "{sent} de {size} enviados",
           downloads: "Descargas del PC",
           sendTo: "Enviar a otro dispositivo",
           thisPc: "Este PC",
@@ -740,15 +834,62 @@
         $("#drop").style.display = "none";
       }
 
-      let queue = Promise.resolve();
-      const enqueue = (files) => {
-        if (files.length) queue = queue.then(() => upload(files));
-      };
+      /** Picked files that are not being sent yet: shown with their sizes until Send. */
+      let staged = [];
       const pick = (e, pathOf) => {
         const files = [...e.target.files];
         files.forEach((f) => (f._path = pathOf(f)));
         e.target.value = "";
-        enqueue(files);
+        stage(files);
+      };
+
+      function stage(files) {
+        for (const f of files) {
+          if (!staged.some((s) => s._path === f._path && s.size === f.size)) staged.push(f);
+        }
+        drawStaged();
+      }
+
+      function drawStaged() {
+        $("#staged").hidden = staged.length === 0;
+        const size = staged.reduce((a, f) => a + f.size, 0);
+        $("#staged-total").textContent = T("stagedTotal", { n: staged.length, size: fmt(size) });
+        $("#staged-list").replaceChildren(
+          ...staged.map((f) => {
+            const row = document.createElement("div");
+            row.className = "row";
+            row.innerHTML =
+              '<div class="head"><div class="name"></div><div class="size"></div></div><div class="acts"></div>';
+            row.querySelector(".name").textContent = f._path;
+            row.querySelector(".size").textContent = fmt(f.size);
+            row.querySelector(".acts").append(
+              button(T("remove"), () => {
+                staged = staged.filter((s) => s !== f);
+                drawStaged();
+              }),
+            );
+            return row;
+          }),
+        );
+      }
+
+      function button(text, onClick) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.textContent = text;
+        b.onclick = onClick;
+        return b;
+      }
+
+      $("#send-btn").onclick = () => {
+        const files = staged;
+        staged = [];
+        drawStaged();
+        startItems(files);
+      };
+      $("#clear-btn").onclick = () => {
+        staged = [];
+        drawStaged();
       };
       $("#f").onchange = (e) => pick(e, (f) => f.name);
       $("#d").onchange = (e) => pick(e, (f) => f.webkitRelativePath || f.name);
@@ -769,7 +910,7 @@
           .filter(Boolean);
         const files = [];
         for (const en of entries) await walk(en, "", files);
-        enqueue(files);
+        stage(files);
       });
 
       async function walk(entry, prefix, out) {
@@ -787,38 +928,248 @@
         }
       }
 
-      async function upload(files) {
-        let done = 0,
-          ok = 0,
-          failed = 0;
-        const totalBytes = files.reduce((a, f) => a + f.size, 0);
-        $("#total").textContent = T("summary", { n: files.length, size: fmt(totalBytes) });
-        for (const f of files) {
-          const row = document.createElement("div");
-          row.className = "row";
-          row.innerHTML =
-            '<div class="name"></div><div class="bar"><div class="fill"></div></div><div class="meta"></div>';
-          row.querySelector(".name").textContent = f._path;
-          row.querySelector(".meta").textContent = T("waiting");
-          $("#list").appendChild(row);
-          f._row = row;
-        }
+      /**
+       * Files being sent, in order. state: waiting, sending, paused, done, failed or
+       * cancelled. One file is sent at a time; a paused one lets the next go ahead.
+       */
+      const items = [];
+      let running = false;
+
+      function startItems(files) {
         refused = false;
         for (const f of files) {
-          if (refused) {
-            f._row.classList.add("err");
-            setRow(f._row, 0, T("notSent"));
-            failed++;
-            continue;
-          }
-          (await sendWithRetry(f, f._row)) ? ok++ : failed++;
-          done++;
-          if (!refused)
-            $("#total").textContent =
-              T("progress", { done, n: files.length, ok }) +
-              (failed ? T("failedCount", { n: failed }) : "");
+          const item = {
+            file: f,
+            path: f._path,
+            size: f.size,
+            target,
+            state: "waiting",
+            offset: 0,
+            xhr: null,
+            away: false,
+          };
+          item.row = document.createElement("div");
+          item.row.className = "row";
+          item.row.innerHTML =
+            '<div class="head"><div class="name"></div><div class="size"></div></div><div class="bar"><div class="fill"></div></div><div class="meta"></div><div class="acts"></div>';
+          item.row.querySelector(".name").textContent = item.path;
+          item.row.querySelector(".size").textContent = fmt(item.size);
+          $("#list").appendChild(item.row);
+          items.push(item);
+          forgetUnfinished(item.path, item.size);
+          drawItem(item);
+        }
+        saveUnfinished();
+        drawTotal();
+        run();
+      }
+
+      const ACTIVE = ["waiting", "sending", "paused"];
+
+      /** The buttons and text of a row, from its item's state. */
+      function drawItem(item) {
+        const { row } = item;
+        row.classList.toggle("paused", item.state === "paused");
+        const acts = row.querySelector(".acts");
+        const controls = [];
+        if (item.state === "waiting" || item.state === "sending") {
+          controls.push(button(T("pause"), () => pauseItem(item, false)));
+        }
+        if (item.state === "paused") controls.push(button(T("resume"), () => resumeItem(item)));
+        if (ACTIVE.includes(item.state)) controls.push(button(T("cancel"), () => cancelItem(item)));
+        acts.replaceChildren(...controls);
+        if (item.state === "paused") {
+          setRow(
+            row,
+            item.size ? (item.offset / item.size) * 100 : 0,
+            T(item.away ? "pausedAway" : "paused", {
+              sent: fmt(item.offset),
+              size: fmt(item.size),
+            }),
+          );
+        } else if (item.state === "waiting") {
+          row.querySelector(".meta").textContent = T("waiting");
         }
       }
+
+      function drawTotal() {
+        const n = items.length;
+        const done = items.filter((i) => !ACTIVE.includes(i.state)).length;
+        const ok = items.filter((i) => i.state === "done").length;
+        const failed = items.filter((i) => i.state === "failed").length;
+        if (!refused)
+          $("#total").textContent =
+            T("progress", { done, n, ok }) + (failed ? T("failedCount", { n: failed }) : "");
+      }
+
+      /** Sends waiting files one at a time until none is left. */
+      async function run() {
+        if (running) return;
+        running = true;
+        updateWakeLock();
+        try {
+          let item;
+          while ((item = items.find((i) => i.state === "waiting"))) {
+            if (refused) {
+              finishItem(item, "failed", T("notSent"));
+              continue;
+            }
+            item.state = "sending";
+            drawItem(item);
+            await sendItem(item);
+            saveUnfinished();
+            drawTotal();
+          }
+        } finally {
+          running = false;
+          updateWakeLock();
+        }
+      }
+
+      function finishItem(item, state, text, pct = 100) {
+        item.state = state;
+        item.row.classList.remove("retry", "paused");
+        item.row.classList.add(state === "done" ? "ok" : "err");
+        setRow(item.row, pct, text);
+        drawItem(item);
+      }
+
+      /** Query naming the item's upload. */
+      const queryOf = (item) =>
+        "name=" +
+        encodeURIComponent(item.path) +
+        "&size=" +
+        item.size +
+        (item.target ? "&to=" + encodeURIComponent(item.target) : "");
+
+      /** `away`: paused because the page was left; coming back resumes it. */
+      function pauseItem(item, away) {
+        if (item.state !== "waiting" && item.state !== "sending") return;
+        item.state = "paused";
+        item.away = away;
+        if (item.xhr) item.xhr.abort();
+        // Tells the PC, so it shows "paused" rather than "no signal". Nothing to tell
+        // before the first bytes arrived.
+        if (item.offset > 0)
+          fetch("/api/upload/pause?" + queryOf(item), { method: "POST" }).catch(() => {});
+        drawItem(item);
+        saveUnfinished();
+      }
+
+      function resumeItem(item) {
+        if (item.state !== "paused") return;
+        item.state = "waiting";
+        item.away = false;
+        drawItem(item);
+        run();
+      }
+
+      function cancelItem(item) {
+        if (!ACTIVE.includes(item.state)) return;
+        const started = item.state === "sending" || item.offset > 0;
+        item.state = "cancelled";
+        if (item.xhr) item.xhr.abort();
+        // What arrived is deleted on the PC. The aborted chunk may still be finishing there,
+        // so the request waits for it on the server side.
+        if (started) withdraw(queryOf(item));
+        finishItem(item, "cancelled", T("cancelledByYou"), 0);
+        saveUnfinished();
+        drawTotal();
+      }
+
+      function withdraw(query) {
+        fetch("/api/upload?" + query, { method: "DELETE" }).catch(() => {});
+      }
+
+      // Leaving the page (another app, the lock screen) pauses what is being sent: the
+      // phone would stop the page anyway. Coming back picks up where it was.
+      document.addEventListener("visibilitychange", () => {
+        if (document.hidden) {
+          for (const item of items) pauseItem(item, true);
+        } else {
+          for (const item of items) if (item.state === "paused" && item.away) resumeItem(item);
+        }
+        updateWakeLock();
+      });
+
+      /** Keeps the screen on while sending, so the phone does not lock and stop the upload. */
+      let wakeLock = null;
+      async function updateWakeLock() {
+        const wanted = running && !document.hidden;
+        if (wanted && !wakeLock && "wakeLock" in navigator) {
+          try {
+            wakeLock = await navigator.wakeLock.request("screen");
+            wakeLock.addEventListener("release", () => (wakeLock = null));
+            if (!running) wakeLock.release();
+          } catch {
+            // Refused (low battery mode, say): the upload goes on without it.
+          }
+        } else if (!wanted && wakeLock) {
+          wakeLock.release();
+          wakeLock = null;
+        }
+      }
+
+      // Unfinished uploads are remembered, so if the phone drops the page the user sees what
+      // was left and how far it got. The browser cannot reopen a file by itself: picking it
+      // again resumes from what the PC already has.
+      const UNFINISHED_KEY = "zarpa.unfinished";
+      let previous = [];
+      try {
+        previous = JSON.parse(localStorage.getItem(UNFINISHED_KEY)) || [];
+      } catch {
+        previous = [];
+      }
+
+      function forgetUnfinished(path, size) {
+        previous = previous.filter((e) => !(e.path === path && e.size === size));
+        drawUnfinished();
+      }
+
+      function saveUnfinished() {
+        const now = items
+          .filter((i) => ACTIVE.includes(i.state))
+          .map((i) => ({ path: i.path, size: i.size, offset: i.offset, to: i.target }));
+        try {
+          localStorage.setItem(UNFINISHED_KEY, JSON.stringify([...previous, ...now]));
+        } catch {
+          // Private mode or full: nothing to remember with.
+        }
+      }
+
+      function drawUnfinished() {
+        $("#unfinished").hidden = previous.length === 0;
+        $("#unfinished-list").replaceChildren(
+          ...previous.map((entry) => {
+            const row = document.createElement("div");
+            row.className = "row paused";
+            row.innerHTML =
+              '<div class="head"><div class="name"></div><div class="size"></div></div><div class="bar"><div class="fill"></div></div><div class="meta"></div><div class="acts"></div>';
+            row.querySelector(".name").textContent = entry.path;
+            row.querySelector(".size").textContent = fmt(entry.size);
+            setRow(
+              row,
+              entry.size ? (entry.offset / entry.size) * 100 : 0,
+              T("unfinishedRow", { sent: fmt(entry.offset), size: fmt(entry.size) }),
+            );
+            row.querySelector(".acts").append(
+              button(T("discard"), () => {
+                withdraw(
+                  "name=" +
+                    encodeURIComponent(entry.path) +
+                    "&size=" +
+                    entry.size +
+                    (entry.to ? "&to=" + encodeURIComponent(entry.to) : ""),
+                );
+                forgetUnfinished(entry.path, entry.size);
+                saveUnfinished();
+              }),
+            );
+            return row;
+          }),
+        );
+      }
+      drawUnfinished();
 
       async function getStatus(q) {
         const r = await fetch("/api/status?" + q, { cache: "no-store" });
@@ -868,10 +1219,13 @@
        * upload progress listener is set. So the chunk is read into memory first and no upload
        * listener is used; progress moves one chunk at a time.
        */
-      async function putChunk(url, blob) {
+      async function putChunk(url, blob, item) {
         const body = await blob.arrayBuffer();
+        // Paused or cancelled while the chunk was being read: do not send it.
+        if (item.state !== "sending") throw Object.assign(new Error("aborted"), { aborted: true });
         return new Promise((resolve, reject) => {
           const xhr = new XMLHttpRequest();
+          item.xhr = xhr;
           xhr.open("PUT", url);
           xhr.responseType = "text";
           xhr.timeout = CHUNK_TIMEOUT_MS;
@@ -886,6 +1240,9 @@
           };
           xhr.ontimeout = () => reject(new Error("stalled"));
           xhr.onerror = () => reject(new Error("network error"));
+          // Paused or cancelled from the page.
+          xhr.onabort = () => reject(Object.assign(new Error("aborted"), { aborted: true }));
+          xhr.onloadend = () => (item.xhr = null);
           xhr.send(body);
         });
       }
@@ -896,38 +1253,39 @@
         return Object.assign(new Error(T("unpaired")), { fatal: true });
       }
 
-      async function sendWithRetry(f, row) {
-        const q =
-          "name=" +
-          encodeURIComponent(f._path) +
-          "&size=" +
-          f.size +
-          (target ? "&to=" + encodeURIComponent(target) : "");
+      /** Sends `item` until it is done, fails, or is paused or cancelled from the page. */
+      async function sendItem(item) {
+        const { file: f, row } = item;
+        const q = queryOf(item);
         const t0 = Date.now();
         let state = null,
           startOffset = null,
           lastOk = Date.now();
-        while (true) {
+        while (item.state === "sending") {
           try {
             if (state === null) {
               state = await getStatus(q);
+              if (item.state !== "sending") return;
               if (startOffset === null) startOffset = state.complete ? f.size : state.offset;
+              item.offset = state.complete ? f.size : state.offset;
             }
             if (state.complete) {
-              row.classList.remove("retry");
-              row.classList.add("ok");
-              setRow(
-                row,
-                100,
+              finishItem(
+                item,
+                "done",
                 startOffset >= f.size && f.size > 0
                   ? T("skipped")
                   : T("done", { size: fmt(f.size) }),
               );
-              return true;
+              return;
             }
             const end = Math.min(state.offset + CHUNK, f.size);
             const from = state.offset;
-            const r = await putChunk("/api/chunk?" + q + "&offset=" + from, f.slice(from, end));
+            const r = await putChunk(
+              "/api/chunk?" + q + "&offset=" + from,
+              f.slice(from, end),
+              item,
+            );
             if (r.status === 401) throw unpaired();
             if (r.status === 403) throw notAccepted();
             if (r.status === 410) throw cancelledByPc();
@@ -940,6 +1298,10 @@
               throw Object.assign(new Error(T("rejected")), { fatal: true });
             if (!r.ok && r.status !== 409) throw new Error("HTTP " + r.status);
             state = r.body;
+            item.offset = state.offset;
+            saveUnfinished();
+            // Paused or cancelled while this chunk was finishing: the row already says so.
+            if (item.state !== "sending") return;
             lastOk = Date.now();
             row.classList.remove("retry");
             const s = (Date.now() - t0) / 1000 || 1;
@@ -955,17 +1317,14 @@
             );
           } catch (err) {
             state = null;
+            if (err.aborted || item.state !== "sending") return;
             if (err.cancelled) {
-              row.classList.remove("retry");
-              row.classList.add("err");
-              setRow(row, 0, T("cancelledByPc"));
-              return false;
+              finishItem(item, "failed", T("cancelledByPc"), 0);
+              return;
             }
             if (err.fatal || Date.now() - lastOk > MAX_WAIT_MS) {
-              row.classList.remove("retry");
-              row.classList.add("err");
-              setRow(row, 100, T("gaveUp", { why: err.message }));
-              return false;
+              finishItem(item, "failed", T("gaveUp", { why: err.message }));
+              return;
             }
             row.classList.add("retry");
             row.querySelector(".meta").textContent = T("retrying");

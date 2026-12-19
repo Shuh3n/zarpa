@@ -266,6 +266,8 @@ async fn receive_chunk(
         return error(StatusCode::INSUFFICIENT_STORAGE, "diskFull");
     }
 
+    // Recorded before writing, so bytes left by a request cut short can still be withdrawn.
+    connections.record_part(sender.as_deref(), &name, q.size);
     let mut running = connections.start(sender.as_deref(), &name, q.size);
     let written = write_chunk(
         &store,
@@ -288,8 +290,6 @@ async fn receive_chunk(
             let complete = offset == q.size;
             if complete {
                 connections.forget_part(&name, q.size);
-            } else {
-                connections.record_part(sender.as_deref(), &name, q.size);
             }
             if complete {
                 match store.finalize(&path, q.size).await {
