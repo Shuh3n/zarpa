@@ -503,7 +503,7 @@ pub fn run() {
                 dest: paths.download_dir()?.join("Zarpa"),
                 port: DEFAULT_PORT,
                 require_pin: true,
-                ask_before_receiving: false,
+                ask_before_receiving: true,
             };
             let settings = settings::load(&settings_file, defaults);
             let data_dir = paths.app_data_dir()?;
