@@ -55,12 +55,20 @@ pub fn classify(ip: Ipv4Addr, adapter: &Adapter) -> LinkKind {
 }
 
 /// Android USB tethering shows up as an RNDIS or NCM adapter (Windows: "Remote NDIS based
-/// Internet Sharing Device"; Linux: `usb0`, `rndis0`).
+/// Internet Sharing Device"; Linux: `usb0`, `rndis0`). A bare "usb" prefix is not enough: macOS
+/// calls an Ethernet dongle "USB 10/100/1000 LAN".
 fn is_android_tethering(description: &str) -> bool {
     description.contains("remote ndis")
         || description.contains("rndis")
         || description.contains("android")
-        || description.starts_with("usb")
+        || is_usb_interface(description)
+}
+
+/// A Linux USB network interface name: `usb` followed by digits only.
+fn is_usb_interface(description: &str) -> bool {
+    description
+        .strip_prefix("usb")
+        .is_some_and(|rest| !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_digit()))
 }
 
 #[cfg(test)]
@@ -120,6 +128,22 @@ mod tests {
                 "{description}"
             );
         }
+    }
+
+    #[test]
+    fn a_usb_ethernet_dongle_is_not_an_android_phone() {
+        let ip = Ipv4Addr::new(192, 168, 1, 20);
+        for description in ["USB 10/100/1000 LAN", "usb", "usb0 dongle"] {
+            assert_eq!(
+                classify(ip, &adapter(Medium::Wired, description)),
+                LinkKind::Network,
+                "{description}"
+            );
+        }
+        assert_eq!(
+            classify(ip, &adapter(Medium::Unknown, "usb0")),
+            LinkKind::AndroidUsb
+        );
     }
 
     #[test]
