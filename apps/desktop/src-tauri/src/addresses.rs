@@ -77,7 +77,7 @@ fn adapter_from_name(name: &str) -> Adapter {
 }
 
 /// Medium and driver description per interface name, as the OS reports them.
-/// Asking the OS is slow (a process on Windows), so the answer is cached until the set of
+/// Asking the OS is slow (a process on Windows and macOS), so the answer is cached until the set of
 /// interfaces changes, and refreshed on a background thread; meanwhile names are guessed.
 fn adapters_for(names: &[String]) -> HashMap<String, Adapter> {
     struct Cache {
@@ -133,7 +133,18 @@ fn os_adapters() -> HashMap<String, Adapter> {
         .unwrap_or_default()
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+fn os_adapters() -> HashMap<String, Adapter> {
+    std::process::Command::new("/usr/sbin/networksetup")
+        .arg("-listallhardwareports")
+        .output()
+        .ok()
+        .filter(|out| out.status.success())
+        .map(|out| parse_hardware_ports(&String::from_utf8_lossy(&out.stdout)))
+        .unwrap_or_default()
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 fn os_adapters() -> HashMap<String, Adapter> {
     HashMap::new()
 }
@@ -166,6 +177,38 @@ fn parse_net_adapters(text: &str) -> HashMap<String, Adapter> {
             ))
         })
         .collect()
+}
+
+/// Parses the blocks of `networksetup -listallhardwareports`, keyed by device name (`en0`).
+/// Lines that are not a port, such as the VLAN section at the end, are ignored.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn parse_hardware_ports(text: &str) -> HashMap<String, Adapter> {
+    let mut adapters = HashMap::new();
+    let mut port = None;
+    for line in text.lines() {
+        if let Some(value) = line.strip_prefix("Hardware Port:") {
+            port = Some(value.trim());
+        } else if let Some(device) = line.strip_prefix("Device:") {
+            let device = device.trim();
+            let Some(port) = port.take() else { continue };
+            if device.is_empty() {
+                continue;
+            }
+            let medium = if port == "Wi-Fi" || port == "AirPort" {
+                Medium::Wifi
+            } else {
+                Medium::Wired
+            };
+            adapters.insert(
+                device.to_string(),
+                Adapter {
+                    medium,
+                    description: port.to_string(),
+                },
+            );
+        }
+    }
+    adapters
 }
 
 #[cfg(test)]
@@ -246,6 +289,60 @@ mod tests {
             "Remote NDIS based Internet Sharing Device"
         );
         assert_eq!(adapters["Ethernet 4"].medium, Medium::Unknown);
+    }
+
+    const HARDWARE_PORTS: &str = "\n\
+Hardware Port: Wi-Fi
+Device: en0
+Ethernet Address: aa:bb:cc:dd:ee:00
+
+Hardware Port: iPhone USB
+Device: en5
+Ethernet Address: aa:bb:cc:dd:ee:05
+
+Hardware Port: USB 10/100/1000 LAN
+Device: en7
+Ethernet Address: aa:bb:cc:dd:ee:07
+
+VLAN Configurations
+===================
+";
+
+    #[test]
+    fn parses_networksetup_hardware_ports() {
+        let adapters = parse_hardware_ports(HARDWARE_PORTS);
+        assert_eq!(adapters.len(), 3);
+        assert_eq!(adapters["en0"].medium, Medium::Wifi);
+        assert_eq!(adapters["en0"].description, "Wi-Fi");
+        assert_eq!(adapters["en5"].medium, Medium::Wired);
+        assert_eq!(adapters["en5"].description, "iPhone USB");
+        assert_eq!(adapters["en7"].medium, Medium::Wired);
+        assert_eq!(adapters["en7"].description, "USB 10/100/1000 LAN");
+
+        let old = parse_hardware_ports("Hardware Port: AirPort\nDevice: en1\n");
+        assert_eq!(old["en1"].medium, Medium::Wifi);
+    }
+
+    #[test]
+    fn labels_an_iphone_hotspot_on_a_mac_by_hardware_port() {
+        let adapters = parse_hardware_ports(HARDWARE_PORTS);
+        let found = [
+            (Ipv4Addr::new(172, 20, 10, 3), adapters["en0"].clone()),
+            (Ipv4Addr::new(172, 20, 10, 2), adapters["en5"].clone()),
+            (Ipv4Addr::new(192, 168, 1, 20), adapters["en7"].clone()),
+        ];
+        let kinds: Vec<_> = reachable(found, 8000)
+            .into_iter()
+            .map(|a| (a.ip, a.kind))
+            .collect();
+        assert_eq!(
+            kinds,
+            [
+                ("172.20.10.2".to_string(), "iphoneUsb"),
+                ("172.20.10.3".to_string(), "iphoneWifi"),
+                ("192.168.1.20".to_string(), "network"),
+            ]
+        );
     }
 
     #[test]
