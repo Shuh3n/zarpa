@@ -806,3 +806,44 @@
     transform: none;
   }
 }
+
+/* Tooltip: above modals and toasts, never in the pointer's way */
+.tooltip-anchor {
+  position: fixed;
+  z-index: 70;
+  width: max-content;
+  max-width: min(260px, calc(100vw - 16px));
+  pointer-events: none;
+}
+
+.tooltip {
+  position: relative;
+  padding: 6px 10px;
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius-sm);
+  background: var(--c-surface-2);
+  color: var(--c-text);
+  box-shadow: var(--shadow-pop);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.tooltip__arrow {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  margin-left: -4px;
+  border: solid var(--c-border);
+  border-width: 0 1px 1px 0;
+  background: var(--c-surface-2);
+  transform: rotate(45deg);
+}
+
+.tooltip--top .tooltip__arrow {
+  bottom: -5px;
+}
+
+.tooltip--bottom .tooltip__arrow {
+  top: -5px;
+  transform: rotate(225deg);
+}
