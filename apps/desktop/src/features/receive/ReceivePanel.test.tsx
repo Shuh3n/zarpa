@@ -1,6 +1,6 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ReceivePanel, type ReceivePanelProps } from "./ReceivePanel";
 import type { ServerInfo } from "./serverInfo";
 import type { Transfer } from "./transfers";
@@ -70,6 +70,31 @@ describe("ReceivePanel", () => {
     expect(screen.getByText("Android · USB cable")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Other addresses (1)" }));
     expect(screen.getByText("iPhone hotspot · Wi-Fi")).toBeInTheDocument();
+  });
+
+  describe("connection help", () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    async function openHelp(userAgent: string) {
+      vi.spyOn(window.navigator, "userAgent", "get").mockReturnValue(userAgent);
+      setup();
+      await userEvent.click(screen.getByRole("button", { name: /connect/i }));
+      return screen.getByRole("dialog");
+    }
+
+    it("shows the Windows steps on Windows", async () => {
+      const help = await openHelp("Mozilla/5.0 (Windows NT 10.0; Win64; x64)");
+      expect(help).toHaveTextContent("mark that network as Private");
+      expect(help).toHaveTextContent("Allow an app through firewall");
+      expect(help).not.toHaveTextContent("System Settings");
+    });
+
+    it("shows the macOS steps on a Mac", async () => {
+      const help = await openHelp("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)");
+      expect(help).toHaveTextContent("Privacy & Security → Local Network");
+      expect(help).toHaveTextContent("Network → Firewall → Options");
+      expect(help).not.toHaveTextContent("Windows");
+    });
   });
 
   it("goes back to the home screen", async () => {
