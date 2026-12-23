@@ -1,0 +1,97 @@
+/* The bubble at the end of the nav and its card, anchored just below it. */
+.update-notice {
+  position: relative;
+}
+
+.update-notice__live {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.update-notice__bubble {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 32px;
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--c-border);
+  border-radius: 999px;
+  background: var(--c-surface-2);
+  color: var(--c-signal);
+  font: 600 12px var(--font-mono);
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+
+.update-notice__bubble:hover {
+  background: var(--c-border);
+}
+
+.update-notice__dot {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--c-signal);
+}
+
+/* Below modals (50) and toasts (60). */
+.update-notice__card {
+  position: absolute;
+  z-index: 40;
+  top: calc(100% + 8px);
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 300px;
+  padding: 16px;
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius-md);
+  background: var(--c-surface-2);
+  box-shadow: var(--shadow-pop);
+  transform-origin: top right;
+}
+
+.update-notice__title {
+  margin: 0;
+  font: 700 16px/1.3 var(--font-display);
+}
+
+.update-notice__text {
+  margin: 0;
+  color: var(--c-muted);
+  font-size: 13px;
+}
+
+.update-notice__error {
+  margin: 0;
+  color: var(--c-danger);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.update-notice__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* On the card's own surface the ghost button needs a border to read as a button. */
+.update-notice__actions .btn--ghost {
+  border-color: var(--c-border);
+}
+
+.update-notice .progress {
+  background: var(--c-bg);
+}

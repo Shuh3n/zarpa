@@ -27,6 +27,7 @@ import {
 } from "./features/receive/transfers";
 import { pickFolder, useAccess, useSettings, type Settings } from "./features/settings/settings";
 import { SettingsScreen } from "./features/settings/SettingsScreen";
+import { UpdateNotice } from "./features/update/UpdateNotice";
 import { useUpdater } from "./features/update/useUpdater";
 import { I18nProvider, useI18n } from "./i18n/I18n";
 import { formatBytes } from "./lib/format";
@@ -74,23 +75,12 @@ function Screens() {
   const outbox = useOutbox();
   const sendJobs = useSendJobs();
   const updater = useUpdater();
-  const { state: updateState, check: checkUpdate } = updater;
+  const { check: checkUpdate } = updater;
 
   // Silent check once at start: only an available update shows anything.
   useEffect(() => {
     void checkUpdate({ silent: true });
   }, [checkUpdate]);
-
-  const offeredVersion = updateState.kind === "available" ? updateState.version : null;
-  useEffect(() => {
-    if (offeredVersion) {
-      toast({
-        title: t("toastUpdateAvailable", { version: offeredVersion }),
-        description: t("toastUpdateHint"),
-        tone: "info",
-      });
-    }
-  }, [offeredVersion, toast, t]);
 
   const addToOutbox = async () => {
     const paths = await pickFiles();
@@ -158,7 +148,18 @@ function Screens() {
   };
 
   return (
-    <AppShell items={nav} active={activeNav} onNavigate={setScreen}>
+    <AppShell
+      items={nav}
+      active={activeNav}
+      onNavigate={setScreen}
+      trailing={
+        <UpdateNotice
+          offered={updater.offered}
+          state={updater.state}
+          onInstall={() => void updater.install()}
+        />
+      }
+    >
       <Screen screenKey={screen}>
         {screen === "home" && (
           <HomeScreen

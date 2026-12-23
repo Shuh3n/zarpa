@@ -58,9 +58,7 @@ describe("UpdateCard", () => {
 
   it("says when it was the install that failed", () => {
     setup({ state: { kind: "error", step: "install", message: "disk full" } });
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "Could not install the update: disk full",
-    );
+    expect(screen.getByRole("alert")).toHaveTextContent("Could not install the update: disk full");
   });
 
   it("renders in Spanish", () => {
