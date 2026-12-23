@@ -573,11 +573,31 @@ fn cancel_send(app: AppHandle, state: State<'_, AppState>, job_id: String) -> bo
     }
 }
 
-/// The Windows computer name, so other PCs show something familiar.
+/// The computer name, so other PCs show something familiar.
 fn pc_name() -> String {
-    std::env::var("COMPUTERNAME")
+    clean_pc_name(system_pc_name())
+}
+
+/// The name set in macOS System Settings.
+#[cfg(target_os = "macos")]
+fn system_pc_name() -> Option<String> {
+    std::process::Command::new("/usr/sbin/scutil")
+        .args(["--get", "ComputerName"])
+        .output()
         .ok()
-        .map(|n| n.trim().to_string())
+        .filter(|out| out.status.success())
+        .map(|out| String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// The Windows computer name.
+#[cfg(not(target_os = "macos"))]
+fn system_pc_name() -> Option<String> {
+    std::env::var("COMPUTERNAME").ok()
+}
+
+/// Trims the system name; a missing or blank one becomes the fallback.
+fn clean_pc_name(name: Option<String>) -> String {
+    name.map(|n| n.trim().to_string())
         .filter(|n| !n.is_empty())
         .unwrap_or_else(|| FALLBACK_PC_NAME.to_string())
 }
@@ -727,4 +747,19 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running Zarpa");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cleans_the_system_name_and_falls_back() {
+        assert_eq!(
+            clean_pc_name(Some("  Ana's MacBook\n".to_string())),
+            "Ana's MacBook"
+        );
+        assert_eq!(clean_pc_name(Some(" \n".to_string())), FALLBACK_PC_NAME);
+        assert_eq!(clean_pc_name(None), FALLBACK_PC_NAME);
+    }
 }
