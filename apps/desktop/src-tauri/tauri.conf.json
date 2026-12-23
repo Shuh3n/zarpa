@@ -30,7 +30,7 @@
     "active": true,
     "targets": ["nsis"],
     "category": "Utility",
-    "shortDescription": "Send files between PC, iPhone and Android",
+    "shortDescription": "Send files between PC, Mac, iPhone and Android",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

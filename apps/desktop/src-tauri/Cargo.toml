@@ -1,6 +1,6 @@
 [package]
 name = "zarpa-desktop"
-description = "Zarpa desktop app: send files between PC, iPhone and Android over cable or local network."
+description = "Zarpa desktop app: send files between PC, Mac, iPhone and Android over cable or local network."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
