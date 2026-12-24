@@ -42,7 +42,9 @@ export function UpdateCard({ currentVersion, state, onCheck, onInstall }: Update
       )}
       {state.kind === "error" && (
         <p className="setting__error" role="alert">
-          {t("updatesError", { message: state.message })}
+          {t(state.step === "install" ? "updatesInstallError" : "updatesError", {
+            message: state.message,
+          })}
         </p>
       )}
     </Card>

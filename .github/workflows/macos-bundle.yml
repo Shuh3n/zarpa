@@ -1,0 +1,40 @@
+name: macOS bundle
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - apps/desktop/src-tauri/**
+      - crates/**
+      - .github/workflows/macos-bundle.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-bundle-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dmg:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - run: npm ci
+      # No signing secrets here, so no updater artifacts.
+      - run: >-
+          npm run tauri -w apps/desktop -- build --target universal-apple-darwin
+          --config '{"bundle":{"createUpdaterArtifacts":false}}'
+      - uses: actions/upload-artifact@v7
+        with:
+          name: zarpa-universal-dmg
+          path: target/universal-apple-darwin/release/bundle/dmg/*.dmg
+          if-no-files-found: error

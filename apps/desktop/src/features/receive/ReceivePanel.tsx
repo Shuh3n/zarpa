@@ -4,7 +4,8 @@ import { describeError } from "../../i18n/errors";
 import { useI18n } from "../../i18n/I18n";
 import type { MessageKey } from "../../i18n/messages";
 import { formatBytes } from "../../lib/format";
-import { Button, Card, Modal, ProgressBar, ScreenHeader } from "../../ui";
+import { isMac } from "../../lib/platform";
+import { Button, Card, Modal, ProgressBar, ScreenHeader, Tooltip } from "../../ui";
 import { Icon, fileIcon, type IconName } from "../../ui/Icon";
 import { transition } from "../../ui/motion";
 import type { Address, AddressKind, ServerInfo } from "./serverInfo";
@@ -332,16 +333,17 @@ function IconButton({
   disabled?: boolean;
 }) {
   return (
-    <button
-      type="button"
-      className="icon-btn"
-      aria-label={label}
-      title={label}
-      disabled={disabled}
-      onClick={onClick}
-    >
-      <Icon name={icon} size={18} />
-    </button>
+    <Tooltip text={label}>
+      <button
+        type="button"
+        className="icon-btn"
+        aria-label={label}
+        disabled={disabled}
+        onClick={onClick}
+      >
+        <Icon name={icon} size={18} />
+      </button>
+    </Tooltip>
   );
 }
 
@@ -658,8 +660,8 @@ function FirewallHelp({
     >
       <ol className="help-steps">
         <li>{t("helpSameNetwork")}</li>
-        <li>{t("helpPrivate")}</li>
-        <li>{t("helpFirewall")}</li>
+        <li>{t(isMac() ? "helpMacLocalNetwork" : "helpPrivate")}</li>
+        <li>{t(isMac() ? "helpMacFirewall" : "helpFirewall")}</li>
         <li>{t("helpAddress", { port: port ?? 8000 })}</li>
       </ol>
     </Modal>

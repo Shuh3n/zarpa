@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>Zarpa uses your local network to find other computers and to exchange files with them and with your phone.</string>
+  <key>NSBonjourServices</key>
+  <array>
+    <string>_zarpa._tcp</string>
+  </array>
+  <key>NSDownloadsFolderUsageDescription</key>
+  <string>Zarpa saves the files you receive in your Downloads folder.</string>
+</dict>
+</plist>

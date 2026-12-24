@@ -10,6 +10,7 @@ import {
   PinInput,
   ProgressBar,
   ScreenHeader,
+  Tooltip,
   type IconName,
   type ProgressStatus,
 } from "../../ui";
@@ -852,14 +853,16 @@ function StagedList({
                 {item.files > 1 && <span>{t("sendStagedFiles", { count: item.files })}</span>}
               </span>
             </div>
-            <Button
-              variant="ghost"
-              size="sm"
-              aria-label={t("sendStagedRemove", { name: item.name })}
-              onClick={() => onRemove(item.path)}
-            >
-              <Icon name="trash" size={16} />
-            </Button>
+            <Tooltip text={t("sendStagedRemove", { name: item.name })}>
+              <Button
+                variant="ghost"
+                size="sm"
+                aria-label={t("sendStagedRemove", { name: item.name })}
+                onClick={() => onRemove(item.path)}
+              >
+                <Icon name="trash" size={16} />
+              </Button>
+            </Tooltip>
           </li>
         ))}
       </ul>

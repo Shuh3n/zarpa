@@ -7,6 +7,13 @@ on:
 permissions:
   contents: write
 
+env:
+  # Both jobs must send the same notes: latest.json takes them from the last job.
+  RELEASE_BODY: |
+    - **`*_x64-setup.exe`**: installs Zarpa for everyone on this PC and lets phones reach it through Windows Firewall on private networks.
+    - **`*_x64_portable.exe`**: runs without installing; Windows may ask to allow it through the firewall the first time.
+    - **`*_universal.dmg`**: for Mac, works on Apple Silicon and Intel. The first time macOS blocks it: open System Settings → Privacy & Security → Open Anyway.
+
 jobs:
   windows:
     runs-on: windows-latest
@@ -29,9 +36,7 @@ jobs:
           projectPath: apps/desktop
           tagName: ${{ github.ref_name }}
           releaseName: Zarpa ${{ github.ref_name }}
-          releaseBody: |
-            - **`*_x64-setup.exe`**: installs Zarpa for everyone on this PC and lets phones reach it through Windows Firewall on private networks.
-            - **`*_x64_portable.exe`**: runs without installing; Windows may ask to allow it through the firewall the first time.
+          releaseBody: ${{ env.RELEASE_BODY }}
           releaseDraft: true
           prerelease: false
           uploadUpdaterJson: true
@@ -47,3 +52,34 @@ jobs:
           $portable = "Zarpa_${version}_x64_portable.exe"
           Copy-Item $exe $portable
           gh release upload "${{ github.ref_name }}" $portable --clobber
+
+  macos:
+    # Runs after Windows so the two never race on the draft release or latest.json.
+    needs: windows
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - run: npm ci
+      # Builds the universal app and dmg, signs the updater artifacts and adds them to latest.json.
+      - uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          projectPath: apps/desktop
+          tagName: ${{ github.ref_name }}
+          releaseName: Zarpa ${{ github.ref_name }}
+          releaseBody: ${{ env.RELEASE_BODY }}
+          releaseDraft: true
+          prerelease: false
+          uploadUpdaterJson: true
+          args: --target universal-apple-darwin

@@ -20,6 +20,8 @@ One Windows `.exe` (installer + portable) written in Rust that:
 3. Has a polished desktop UI with motion rules (section 5).
 4. Keeps the resumable chunk protocol (proven, works on Safari).
 
+macOS is also a target (universal `.dmg`): a Mac is just another computer, with the same protocol.
+
 ## 3. Stack decision
 
 | Layer           | Choice                                                                          | Why                                                                                                          |

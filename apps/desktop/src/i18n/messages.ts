@@ -90,6 +90,10 @@ export const en = {
     "In Windows, mark that network as Private (Settings → Network & internet → your network → Private network).",
   helpFirewall:
     "Allow Zarpa through the firewall: Windows Security → Firewall & network protection → Allow an app through firewall → tick Zarpa for Private networks.",
+  helpMacLocalNetwork:
+    "On the Mac, open System Settings → Privacy & Security → Local Network and turn on Zarpa.",
+  helpMacFirewall:
+    "If the firewall is on: System Settings → Network → Firewall → Options → allow incoming connections for Zarpa.",
   helpAddress: "On the phone, type the address exactly, including :{port}.",
   gotIt: "Got it",
 
@@ -107,7 +111,7 @@ export const en = {
   sendTitle: "Send",
   sendModesAria: "Ways to send",
   sendModePc: "PC to PC",
-  sendToPcHint: "Pick a PC on your network, or type its address.",
+  sendToPcHint: "Pick a PC or Mac on your network, or type its address.",
   sendSearching: "Looking for PCs on your network…",
   sendPeerAria: "Send to {name}",
   sendAddressLabel: "Address",
@@ -208,8 +212,14 @@ export const en = {
   updatesInstall: "Install and restart",
   updatesDownloading: "Downloading update",
   updatesError: "Could not check for updates: {message}",
-  toastUpdateAvailable: "Zarpa {version} is available",
-  toastUpdateHint: "Open Settings to install it.",
+  updatesInstallError: "Could not install the update: {message}",
+  updateRegion: "App update",
+  updateNoticeTitle: "Zarpa {version} is available",
+  updateNoticeText: "Zarpa will close and reopen to update.",
+  updateNow: "Update now",
+  updateLater: "Later",
+  updateRetry: "Try again",
+  updateBubble: "Update to Zarpa {version}",
   settingsSave: "Save",
   settingsSaving: "Saving…",
   settingsLanguage: "Language",
@@ -317,6 +327,10 @@ export const es: Messages = {
     "En Windows, marca esa red como Privada (Configuración → Red e Internet → tu red → Red privada).",
   helpFirewall:
     "Permite Zarpa en el firewall: Seguridad de Windows → Firewall y protección de red → Permitir una aplicación a través del firewall → marca Zarpa en Redes privadas.",
+  helpMacLocalNetwork:
+    "En el Mac, abre Ajustes del Sistema → Privacidad y seguridad → Red local y activa Zarpa.",
+  helpMacFirewall:
+    "Si el firewall está activado: Ajustes del Sistema → Red → Firewall → Opciones → permite las conexiones entrantes para Zarpa.",
   helpAddress: "En el teléfono, escribe la dirección exacta, incluido :{port}.",
   gotIt: "Entendido",
 
@@ -331,7 +345,7 @@ export const es: Messages = {
   sendTitle: "Enviar",
   sendModesAria: "Formas de enviar",
   sendModePc: "PC a PC",
-  sendToPcHint: "Elige un PC de tu red o escribe su dirección.",
+  sendToPcHint: "Elige un PC o Mac de tu red o escribe su dirección.",
   sendSearching: "Buscando PCs en tu red…",
   sendPeerAria: "Enviar a {name}",
   sendAddressLabel: "Dirección",
@@ -430,8 +444,14 @@ export const es: Messages = {
   updatesInstall: "Instalar y reiniciar",
   updatesDownloading: "Descargando actualización",
   updatesError: "No se pudo comprobar si hay actualizaciones: {message}",
-  toastUpdateAvailable: "Zarpa {version} está disponible",
-  toastUpdateHint: "Abre Ajustes para instalarla.",
+  updatesInstallError: "No se pudo instalar la actualización: {message}",
+  updateRegion: "Actualización de la aplicación",
+  updateNoticeTitle: "Zarpa {version} está disponible",
+  updateNoticeText: "Zarpa se cerrará y se abrirá de nuevo para actualizarse.",
+  updateNow: "Actualizar ahora",
+  updateLater: "Más tarde",
+  updateRetry: "Reintentar",
+  updateBubble: "Actualizar a Zarpa {version}",
   settingsSave: "Guardar",
   settingsSaving: "Guardando…",
   settingsLanguage: "Idioma",

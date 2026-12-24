@@ -10,4 +10,5 @@ export { ProgressBar, type ProgressBarProps, type ProgressStatus } from "./Progr
 export { Screen } from "./Screen";
 export { ScreenHeader, type ScreenHeaderProps } from "./ScreenHeader";
 export { Select, type SelectOption, type SelectProps } from "./Select";
+export { Tooltip, type TooltipProps } from "./Tooltip";
 export { ToastProvider, useToast, type ToastInput, type ToastTone } from "./Toast";
